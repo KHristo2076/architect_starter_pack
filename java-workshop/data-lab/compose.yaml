@@ -1,0 +1,43 @@
+services:
+  booking-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ticketflow
+      POSTGRES_PASSWORD: local-init-only
+    networks: [booking-store]
+    volumes:
+      - booking-data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/10-bookings.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "psql -U postgres -d ticketflow -qtAc 'SELECT 1 FROM booking LIMIT 1'"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: always
+  booking-app:
+    build: .
+    ports: ["127.0.0.1:${TICKETFLOW_DATA_PORT:-18768}:8080"]
+    networks: [default, booking-store]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://booking-db:5432/ticketflow
+      SPRING_DATASOURCE_USERNAME: booking_app
+      SPRING_DATASOURCE_PASSWORD: local-booking-lab
+    depends_on:
+      booking-db:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; echo -ne 'GET / HTTP/1.0\r\n\r\n' >&3; head -1 <&3 | grep -q '200'"]
+      interval: 8s
+      timeout: 3s
+      retries: 10
+    restart: always
+networks:
+  booking-store:
+    internal: true
+volumes:
+  booking-data:

@@ -1,0 +1,1096 @@
+{
+  "id": "java-core-2",
+  "title": "Java Core 2 · Библиотека и надёжный код",
+  "roadmap": "Java · Generics, Collections Framework, Functional Interfaces, Streams, I/O, Date and Time",
+  "description": "Обработай события кассы с помощью коллекций и Stream API, прочитай файл в UTF-8, проверь срок брони, разберись с потоками и памятью. Итог — воспроизводимая сверка платежей.",
+  "lessons": [
+    {
+      "id": "core2-generic-method",
+      "topic": "Коллекции и обобщения",
+      "title": "Обобщённый метод для последней записи",
+      "minutes": 18,
+      "kind": "java",
+      "lead": "Касса показывает последнюю выбранную категорию билета и последний введённый номер ряда. Алгоритм один и тот же для строк и целых чисел.",
+      "theory": [
+        {
+          "title": "Тип как параметр",
+          "text": "Если метод объявлен как <T> T first(List<T> values), компилятор связывает тип элемента и тип результата одним именем T. Для списка строк получается строка, для списка целых — Integer. Java автоматически упаковывает int в Integer при работе с List<Integer>.",
+          "code": "static <T> T first(List<T> values) {\n    return values.get(0);\n}",
+          "diagram": [
+            "List<String>",
+            "T = String",
+            "Результат String"
+          ]
+        },
+        {
+          "title": "Спроектируй пустой случай",
+          "text": "Вызов get(0) у пустого списка бросит исключение. Для табло заказчик выбрал запасное значение того же типа. Его удобно передать вызывающей стороне отдельным аргументом. У непустого списка последний индекс равен size() − 1."
+        }
+      ],
+      "task": "Реализуй lastOrDefault(List<T>, T). Верни последний элемент непустого списка или переданный fallback. В первой части ввода N и N строк без пробелов, затем M и M целых чисел. N и M от 0 до 100. Готовый main проверяет один метод на обоих типах и печатает два результата.",
+      "hints": [
+        "У пустого списка нет последнего индекса.",
+        "Тип T одинаков для элемента, запасного значения и возвращаемого результата."
+      ],
+      "starter": "import java.util.*;\n\npublic class Main {\n    static <T> T lastOrDefault(List<T> items, T fallback) {\n        // Обработай непустой список.\n        return fallback;\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        List<String> categories = new ArrayList<>();\n        int n = in.nextInt();\n        for (int i = 0; i < n; i++) categories.add(in.next());\n        List<Integer> rows = new ArrayList<>();\n        int m = in.nextInt();\n        for (int i = 0; i < m; i++) rows.add(in.nextInt());\n        String category = lastOrDefault(categories, \"ОБЫЧНЫЙ\");\n        int row = lastOrDefault(rows, -1);\n        System.out.println(category);\n        System.out.println(row);\n    }\n}\n",
+      "solution": "import java.util.*;\n\npublic class Main {\n    static <T> T lastOrDefault(List<T> items, T fallback) {\n        if (items.isEmpty()) return fallback;\n        return items.get(items.size() - 1);\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        List<String> categories = new ArrayList<>();\n        int n = in.nextInt();\n        for (int i = 0; i < n; i++) categories.add(in.next());\n        List<Integer> rows = new ArrayList<>();\n        int m = in.nextInt();\n        for (int i = 0; i < m; i++) rows.add(in.nextInt());\n        String category = lastOrDefault(categories, \"ОБЫЧНЫЙ\");\n        int row = lastOrDefault(rows, -1);\n        System.out.println(category);\n        System.out.println(row);\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Оба списка заполнены",
+          "input": "2 Партер Балкон 3 2 0 7",
+          "expected": "Балкон\n7",
+          "feedback": "Бери элемент с последним индексом в каждом списке."
+        },
+        {
+          "name": "Два пустых списка",
+          "input": "0 0",
+          "expected": "ОБЫЧНЫЙ\n-1",
+          "feedback": "Каждый вызов получает собственный fallback."
+        },
+        {
+          "name": "Один номер",
+          "input": "0 1 0",
+          "expected": "ОБЫЧНЫЙ\n0",
+          "feedback": "Значение 0 — полноценный номер в этом тесте."
+        },
+        {
+          "name": "Одна категория",
+          "input": "1 Ложа 0",
+          "expected": "Ложа\n-1",
+          "feedback": "Список из одного элемента уже непустой."
+        }
+      ],
+      "reading": {
+        "book": "Introduction to Programming Using Java, 9-е издание",
+        "author": "David J. Eck",
+        "chapter": "10.5 · Writing Generic Classes and Methods",
+        "url": "https://math.hws.edu/javanotes/c10/s5.html",
+        "takeaway": "Условное имя типа в объявлении метода связывает параметры с результатом. Вызывающему коду не нужно восстанавливать тип приведением из Object."
+      }
+    },
+    {
+      "id": "core2-pecs",
+      "topic": "Коллекции и обобщения",
+      "title": "PECS — источник и получатель",
+      "minutes": 23,
+      "kind": "java",
+      "lead": "Один модуль хранит номера рядов как Integer, другой принимает числа любого вида в List<Number>. Перенеси ограниченную часть данных, сохранив типы и порядок.",
+      "theory": [
+        {
+          "title": "Почему List<Integer> не является List<Number>",
+          "text": "Если бы такая подстановка работала, через ссылку List<Number> можно было бы положить Double в список целых. Ограничение ? extends T разрешает читать элемент как T. Ограничение ? super T разрешает добавить T, даже если получатель хранит более общий тип."
+        },
+        {
+          "title": "Правило PECS",
+          "text": "Источник производит значения (Producer Extends), получатель принимает их (Consumer Super). Сигнатура сообщает, что можно делать безопасно. Из источника бери элементы по индексу, а в получатель добавляй только значения, которые подходят по типу.",
+          "code": "List<Integer> from = List.of(3, 5);\nList<Number> to = new ArrayList<>();\nto.add(1.5);\ncopyPrefix(from, to, 1);",
+          "diagram": [
+            "List<Integer>",
+            "? extends T",
+            "T",
+            "? super T",
+            "List<Number>"
+          ]
+        }
+      ],
+      "task": "Реализуй copyPrefix. Дополни конец списка назначения первыми min(limit, размер источника) элементами. Существующие значения и источник сохрани. Списки разные. Ввод — неотрицательный limit, N и N целых чисел, каждое от −100 до 100. main добавляет в получатель число 1.5 и печатает получатель и источник.",
+      "hints": [
+        "Останови цикл, когда достигнут либо limit, либо размер исходного списка.",
+        "out.add(from.get(i)) переносит один элемент с поддержкой PECS."
+      ],
+      "starter": "import java.util.*;\n\npublic class Main {\n    static <T> void copyPrefix(List<? extends T> from, List<? super T> out, int limit) {\n        // Перенеси элементы из from в out.\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int limit = in.nextInt();\n        int n = in.nextInt();\n        List<Integer> rows = new ArrayList<>();\n        for (int i = 0; i < n; i++) rows.add(in.nextInt());\n        List<Number> display = new ArrayList<>();\n        display.add(1.5);\n        copyPrefix(rows, display, limit);\n        System.out.println(display);\n        System.out.println(rows);\n    }\n}\n",
+      "solution": "import java.util.*;\n\npublic class Main {\n    static <T> void copyPrefix(List<? extends T> from, List<? super T> out, int limit) {\n        for (int i = 0; i < Math.min(limit, from.size()); i++) {\n            out.add(from.get(i));\n        }\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int limit = in.nextInt();\n        int n = in.nextInt();\n        List<Integer> rows = new ArrayList<>();\n        for (int i = 0; i < n; i++) rows.add(in.nextInt());\n        List<Number> display = new ArrayList<>();\n        display.add(1.5);\n        copyPrefix(rows, display, limit);\n        System.out.println(display);\n        System.out.println(rows);\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Источник длиннее лимита",
+          "input": "2 3 8 4 9",
+          "expected": "[1.5, 8, 4]\n[8, 4, 9]",
+          "feedback": "Требуются первые два значения в исходном порядке."
+        },
+        {
+          "name": "Лимит больше списка",
+          "input": "8 2 -1 -1",
+          "expected": "[1.5, -1, -1]\n[-1, -1]",
+          "feedback": "Копируй имеющиеся элементы, включая повторения."
+        },
+        {
+          "name": "Нулевой лимит",
+          "input": "0 2 3 4",
+          "expected": "[1.5]\n[3, 4]",
+          "feedback": "При нуле оба списка сохраняют исходное содержимое."
+        },
+        {
+          "name": "Пустой источник",
+          "input": "7 0",
+          "expected": "[1.5]\n[]",
+          "feedback": "У пустого источника отсутствует элемент под индексом 0."
+        }
+      ],
+      "reading": {
+        "book": "The Java Tutorials",
+        "author": "Oracle",
+        "chapter": "Guidelines for Wildcard Use",
+        "url": "https://docs.oracle.com/javase/tutorial/java/generics/wildcardGuidelines.html",
+        "takeaway": "Для аргумента, из которого метод берёт данные, подходит верхняя граница. Для аргумента, в который метод записывает данные, подходит нижняя. Это позволяет одному методу работать с разными совместимыми коллекциями."
+      }
+    },
+    {
+      "id": "core2-list-set",
+      "topic": "Коллекции и обобщения",
+      "title": "Очередь гостей без повторов",
+      "minutes": 20,
+      "kind": "java",
+      "lead": "Сканер на входе прислал повторные проходы. Для сверки нужен список имён в порядке первого появления. Между именами могут пройти десятки тысяч других гостей.",
+      "theory": [
+        {
+          "title": "Контракт коллекции",
+          "text": "List сохраняет позиции и допускает повторы. Индексный get у ArrayList выполняется за O(1), а contains может проверить O(n) элементов. Если для каждого входа просматривать весь список, число сравнений в худшем случае растёт как квадрат длины."
+        },
+        {
+          "title": "Множество для проверки присутствия",
+          "text": "Set хранит один экземпляр каждого равного значения. LinkedHashSet добавляет итерацию в порядке вставки. При хорошем распределении хешей add и contains в среднем выполняются за O(1). Цена — дополнительная память для уникальных элементов.",
+          "code": "Set<String> halls = new LinkedHashSet<>();\nhalls.add(\"Синий\");\nhalls.add(\"Белый\");\nhalls.add(\"Синий\");\nSystem.out.println(halls);",
+          "diagram": [
+            "Первое появление",
+            "add",
+            "Один элемент в порядке прихода"
+          ]
+        }
+      ],
+      "task": "Верни список уникальных имён в порядке их первого появления. Регистр значим. Используй множество, чтобы обработать N входов за ожидаемое O(N). Ввод — N от 0 до 20 000 и N имён без пробелов. main печатает список Java с квадратными скобками, в том числе [] для пустого.",
+      "hints": [
+        "HashSet сам по себе не обещает порядок обхода.",
+        "Из LinkedHashSet можно создать ArrayList конструктором с коллекцией."
+      ],
+      "starter": "import java.util.*;\n\npublic class Main {\n    static List<String> firstVisits(List<String> log) {\n        return List.of();\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        List<String> log = new ArrayList<>();\n        for (int i = 0; i < n; i++) log.add(in.next());\n        System.out.println(firstVisits(log));\n    }\n}\n",
+      "solution": "import java.util.*;\n\npublic class Main {\n    static List<String> firstVisits(List<String> log) {\n        return new ArrayList<>(new LinkedHashSet<>(log));\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        List<String> log = new ArrayList<>();\n        for (int i = 0; i < n; i++) log.add(in.next());\n        System.out.println(firstVisits(log));\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Повторы через интервал",
+          "input": "6 Zoe Аня Zoe Ира Аня Ли",
+          "expected": "[Zoe, Аня, Ира, Ли]",
+          "feedback": "Выводи каждого впервые увиденного гостя по порядку прихода."
+        },
+        {
+          "name": "Пустой журнал",
+          "input": "0",
+          "expected": "[]",
+          "feedback": "При N=0 должен получиться пустой список."
+        },
+        {
+          "name": "Разный регистр",
+          "input": "4 ira Ira IRA ira",
+          "expected": "[ira, Ira, IRA]",
+          "feedback": "Имена сравниваются с учётом регистра."
+        },
+        {
+          "name": "Один гость вернулся",
+          "input": "3 Юра Юра Юра",
+          "expected": "[Юра]",
+          "feedback": "Повтор не должен менять позицию первой записи."
+        }
+      ],
+      "reading": {
+        "book": "Introduction to Programming Using Java, 9-е издание",
+        "author": "David J. Eck",
+        "chapter": "10.2 · Lists and Sets",
+        "url": "https://math.hws.edu/javanotes/c10/s2.html",
+        "takeaway": "Список выражает порядок и допускает повторения, а множество выражает уникальность. Выбирай реализацию множества по тому, в каком порядке понадобится обходить результат."
+      }
+    },
+    {
+      "id": "core2-map",
+      "topic": "Коллекции и обобщения",
+      "title": "Остатки мест по секторам",
+      "minutes": 22,
+      "kind": "java",
+      "lead": "Кассы присылают изменения остатка мест по секторам. Некоторые сектора приходят много раз. Собери итог по ключу, а затем ответь на запросы табло.",
+      "theory": [
+        {
+          "title": "Ключ и значение",
+          "text": "Map<K,V> связывает ключ с одним значением. HashMap удобно использовать, чтобы получать и менять остаток по имени сектора. При равномерном распределении хешей обычные get и put имеют ожидаемую стоимость O(1). Порядок обхода ключей HashMap не определён."
+        },
+        {
+          "title": "Первое значение и накопление",
+          "text": "merge(key, delta, Long::sum) запишет delta для нового ключа либо сложит её со старым значением. Два изменения по 2 000 000 000 переполнят int, поэтому остаток храним в long. В готовом main список запросов задаёт порядок вывода.",
+          "code": "Map<String, Long> totals = new HashMap<>();\ntotals.merge(\"A\", 9L, Long::sum);\ntotals.merge(\"A\", -2L, Long::sum);",
+          "diagram": [
+            "A +9",
+            "A −2",
+            "A → 7"
+          ]
+        }
+      ],
+      "task": "Обработай N изменений вида «сектор delta», затем Q запросов с именами секторов. Выведи значения по порядку запросов, каждое на отдельной строке. Для отсутствующего сектора верни 0. Каждая delta от −2 000 000 000 до 2 000 000 000, N и Q до 1 000, отрицательный итог допустим.",
+      "hints": [
+        "Значения в Map имеют тип Long.",
+        "Метод getOrDefault позволяет прочитать и неизвестный сектор."
+      ],
+      "starter": "import java.util.*;\n\npublic class Main {\n    static void apply(Map<String, Long> totals, String sector, long delta) {\n        // Обнови сумму для одного сектора.\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        Map<String, Long> totals = new HashMap<>();\n        for (int i = 0; i < n; i++) apply(totals, in.next(), in.nextLong());\n        int q = in.nextInt();\n        for (int i = 0; i < q; i++) {\n            System.out.println(totals.getOrDefault(in.next(), 0L));\n        }\n    }\n}\n",
+      "solution": "import java.util.*;\n\npublic class Main {\n    static void apply(Map<String, Long> totals, String sector, long delta) {\n        totals.merge(sector, delta, Long::sum);\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        Map<String, Long> totals = new HashMap<>();\n        for (int i = 0; i < n; i++) apply(totals, in.next(), in.nextLong());\n        int q = in.nextInt();\n        for (int i = 0; i < q; i++) {\n            System.out.println(totals.getOrDefault(in.next(), 0L));\n        }\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Несколько касс",
+          "input": "4 B 3 A 8 B -4 A -2 3 A B C",
+          "expected": "6\n-1\n0",
+          "feedback": "Все изменения по ключу суммируются, включая отрицательные."
+        },
+        {
+          "name": "Переполнение int",
+          "input": "2 A 2000000000 A 2000000000 1 A",
+          "expected": "4000000000",
+          "feedback": "Данные и итог должны оставаться long."
+        },
+        {
+          "name": "Пустой реестр",
+          "input": "0 2 A B",
+          "expected": "0\n0",
+          "feedback": "Для отсутствующего ключа нужен 0."
+        },
+        {
+          "name": "Повтор запроса",
+          "input": "1 B 7 3 B B A",
+          "expected": "7\n7\n0",
+          "feedback": "Чтение итогов не должно расходовать значение."
+        }
+      ],
+      "reading": {
+        "book": "Introduction to Programming Using Java, 9-е издание",
+        "author": "David J. Eck",
+        "chapter": "10.3 · Maps",
+        "url": "https://math.hws.edu/javanotes/c10/s3.html",
+        "takeaway": "Отображение организует доступ через выбранный ключ. Можно разделить порядок обработки данных и порядок вывода, сначала построив таблицу, а затем читая ключи по отдельному списку запросов."
+      }
+    },
+    {
+      "id": "core2-key",
+      "topic": "Коллекции и обобщения",
+      "title": "Ключ кресла и равенство объектов",
+      "minutes": 22,
+      "kind": "java",
+      "lead": "В одном зале номер A7 записали дважды, один раз как a7. В другом концерте тоже есть A7. Определи идентичность кресла так, чтобы проверка видела нужные совпадения.",
+      "theory": [
+        {
+          "title": "Правило равенства",
+          "text": "Для HashSet и HashMap совпавший хеш сужает поиск, а equals подтверждает равенство. Равные ключи обязаны иметь одинаковый hashCode. Если после вставки менять поля, которые участвуют в сравнении, поиск по ключу может перестать работать. Один только совпавший hashCode ещё не означает равенства."
+        },
+        {
+          "title": "Значение record",
+          "text": "record автоматически создаёт equals и hashCode по своим компонентам. Его ссылки неизменяемы, но изменяемый объект внутри record всё равно можно испортить. Используем int и неизменяемую String. Компактный конструктор может привести написание к одному виду до сохранения полей.",
+          "code": "record Area(String name) {\n    Area {\n        name = name.toUpperCase(Locale.ROOT);\n    }\n}",
+          "diagram": [
+            "Концерт + место",
+            "Нормализация",
+            "Неизменяемый ключ",
+            "Множество занятых мест"
+          ]
+        }
+      ],
+      "task": "Дополни компактный конструктор SeatKey. Ключ состоит из номера концерта и обозначения места без учёта регистра. Обозначение содержит только латинские буквы и цифры, пробелов нет. main читает N пар «номер концерта, место» и выводит число различных кресел во всех концертах. N от 0 до 1 000.",
+      "hints": [
+        "У record уже есть сравнение по eventId и seat.",
+        "Нормализуй параметр seat с Locale.ROOT до записи компонентов record."
+      ],
+      "starter": "import java.util.*;\n\npublic class Main {\n    record SeatKey(int eventId, String seat) {\n        SeatKey {\n            // Нормализуй обозначение места.\n        }\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        Set<SeatKey> occupied = new HashSet<>();\n        for (int i = 0; i < n; i++) {\n            occupied.add(new SeatKey(in.nextInt(), in.next()));\n        }\n        System.out.println(occupied.size());\n    }\n}\n",
+      "solution": "import java.util.*;\n\npublic class Main {\n    record SeatKey(int eventId, String seat) {\n        SeatKey {\n            seat = seat.toUpperCase(Locale.ROOT);\n        }\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        Set<SeatKey> occupied = new HashSet<>();\n        for (int i = 0; i < n; i++) {\n            occupied.add(new SeatKey(in.nextInt(), in.next()));\n        }\n        System.out.println(occupied.size());\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Один концерт и разные регистры",
+          "input": "3 1 A7 1 a7 1 A8",
+          "expected": "2",
+          "feedback": "A7 и a7 обозначают одно кресло в одном концерте."
+        },
+        {
+          "name": "Разные концерты",
+          "input": "3 1 A7 2 A7 1 a7",
+          "expected": "2",
+          "feedback": "Номер концерта участвует в ключе вместе с местом."
+        },
+        {
+          "name": "Пустой набор",
+          "input": "0",
+          "expected": "0",
+          "feedback": "Без входов множество пусто."
+        },
+        {
+          "name": "Несколько букв и цифр",
+          "input": "3 5 vip10 5 ViP10 5 vIp01",
+          "expected": "2",
+          "feedback": "Меняй регистр букв и сохраняй цифры в исходном порядке."
+        }
+      ],
+      "reading": {
+        "book": "Java Platform, Standard Edition 21 API",
+        "author": "Oracle",
+        "chapter": "Record · equals, hashCode",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html",
+        "takeaway": "Состав ключа явно задаётся компонентами записи. Канонический конструктор может нормализовать данные, чтобы равные по правилам предметной области значения сохранялись в согласованной форме."
+      }
+    },
+    {
+      "id": "core2-comparator",
+      "topic": "Сравнение и обработка данных",
+      "title": "Очередь кассы с двумя правилами сравнения",
+      "minutes": 22,
+      "kind": "java",
+      "lead": "При сбое терминала касса обрабатывает заявки по приоритету. При одинаковом приоритете первой должна пройти заявка с меньшим порядковым номером.",
+      "theory": [
+        {
+          "title": "Сравнение задаёт порядок",
+          "text": "Comparator<T> сравнивает два T и возвращает отрицательное число, ноль или положительное число. comparingInt извлекает ключ из объекта и сравнивает его как int. reversed разворачивает порядок, thenComparingInt добавляет правило только для ничьей."
+        },
+        {
+          "title": "Не вычитай ключи вручную",
+          "text": "Разность больших чисел может переполниться и поменять знак. Составь компаратор из готовых операций. Если вызвать reversed() после объединения критериев, поменяются сразу оба направления.",
+          "code": "Comparator<Screen> byWidth = Comparator.comparingInt(Screen::width);\nComparator<Screen> bySize = byWidth.reversed()\n        .thenComparingInt(Screen::number);",
+          "diagram": [
+            "Сначала приоритет",
+            "При равенстве — номер",
+            "Первая заявка очереди"
+          ]
+        }
+      ],
+      "task": "Напиши order() для заявок Request. Сначала идёт больший priority, при равном приоритете — меньший number. Ввод — N от 0 до 1 000, затем N пар «номер, приоритет». Номера уникальны и положительны. Приоритет может принимать любое значение int. main выводит номера в квадратных скобках.",
+      "hints": [
+        "Для первичного критерия используй Request::priority.",
+        "Разверни только сравнение приоритетов. Затем добавь сравнение номеров."
+      ],
+      "starter": "import java.util.*;\n\npublic class Main {\n    record Request(int number, int priority) {}\n\n    static Comparator<Request> order() {\n        // Добавь первичный и вторичный критерии.\n        return Comparator.comparingInt(Request::number);\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        List<Request> queue = new ArrayList<>();\n        for (int i = 0; i < n; i++) queue.add(new Request(in.nextInt(), in.nextInt()));\n        queue.sort(order());\n        List<Integer> numbers = new ArrayList<>();\n        for (Request r : queue) numbers.add(r.number());\n        System.out.println(numbers);\n    }\n}\n",
+      "solution": "import java.util.*;\n\npublic class Main {\n    record Request(int number, int priority) {}\n\n    static Comparator<Request> order() {\n        return Comparator.comparingInt(Request::priority).reversed()\n                .thenComparingInt(Request::number);\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        List<Request> queue = new ArrayList<>();\n        for (int i = 0; i < n; i++) queue.add(new Request(in.nextInt(), in.nextInt()));\n        queue.sort(order());\n        List<Integer> numbers = new ArrayList<>();\n        for (Request r : queue) numbers.add(r.number());\n        System.out.println(numbers);\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Ничья в приоритете",
+          "input": "4 9 2 7 3 2 3 1 -1",
+          "expected": "[2, 7, 9, 1]",
+          "feedback": "Внутри приоритета 3 номер 2 предшествует номеру 7."
+        },
+        {
+          "name": "Границы int",
+          "input": "3 1 -2147483648 3 2147483647 2 0",
+          "expected": "[3, 2, 1]",
+          "feedback": "Сравнение ключей вычитанием может переполнить int."
+        },
+        {
+          "name": "Один приоритет",
+          "input": "4 4 1 2 1 3 1 1 1",
+          "expected": "[1, 2, 3, 4]",
+          "feedback": "При ничьей сортируй номера по возрастанию."
+        },
+        {
+          "name": "Нет заявок",
+          "input": "0",
+          "expected": "[]",
+          "feedback": "Для пустой очереди остаётся пустой список."
+        }
+      ],
+      "reading": {
+        "book": "Java Platform, Standard Edition 21 API",
+        "author": "Oracle",
+        "chapter": "Comparator · comparingInt, reversed, thenComparingInt",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Comparator.html",
+        "takeaway": "Компараторы можно составлять поэтапно. Сначала сформулируй, какой объект должен идти первым, затем задай правила разрешения равенства и проверь их на одинаковых ключах."
+      }
+    },
+    {
+      "id": "core2-predicate",
+      "topic": "Сравнение и обработка данных",
+      "title": "Лямбда как правило отбора",
+      "minutes": 21,
+      "kind": "java",
+      "lead": "Два экрана кассы показывают разные предложения. Вместо отдельного цикла для каждого экрана передай условие отбора как параметр.",
+      "theory": [
+        {
+          "title": "Функциональный интерфейс",
+          "text": "Predicate<T> описывает одно действие test(T), результат которого — boolean. Лямбда связывается с этим интерфейсом по ожидаемому типу. Выражение ниже возвращает true для цены в пределах бюджета. Захваченный локальный бюджет должен оставаться неизменным после присваивания.",
+          "code": "int budget = 700;\nPredicate<Integer> affordable = price -> price <= budget;\nboolean shown = affordable.test(650);"
+        },
+        {
+          "title": "Условия можно сочетать",
+          "text": "Метод and создаёт условие «и», or — «или», negate — отрицание. Вызов test выполняется для конкретного элемента. Сам объект Predicate не просматривает коллекцию. Один и тот же алгоритм может применять разные правила и сохранить исходный порядок.",
+          "code": "Predicate<Offer> hasStock = offer -> offer.freeSeats() > 0;\nPredicate<Offer> affordable = offer -> offer.price() <= budget;\nPredicate<Offer> visible = hasStock.and(affordable);",
+          "diagram": [
+            "Offer",
+            "Оба условия",
+            "Идентификатор на экран"
+          ]
+        }
+      ],
+      "task": "Реализуй visibleIds. Для списка предложений верни id всех элементов, для которых переданный rule.test(offer) истинный. Оставь исходный порядок. main строит два разных правила. Ввод — budget, N, затем N троек «id цена свободныеМеста». Цены и количество мест неотрицательны, N до 500. Сначала выводятся доступные по бюджету предложения со свободными местами, затем все распроданные.",
+      "hints": [
+        "Вызывай полученный rule для каждого предложения.",
+        "Не встраивай конкретное условие экрана в visibleIds — main вызывает этот метод и с другим предикатом."
+      ],
+      "starter": "import java.util.*;\nimport java.util.function.Predicate;\n\npublic class Main {\n    record Offer(String id, int price, int freeSeats) {}\n\n    static List<String> visibleIds(List<Offer> offers, Predicate<Offer> rule) {\n        return List.of();\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int budget = in.nextInt();\n        int n = in.nextInt();\n        List<Offer> offers = new ArrayList<>();\n        for (int i = 0; i < n; i++) offers.add(new Offer(in.next(), in.nextInt(), in.nextInt()));\n        Predicate<Offer> hasStock = offer -> offer.freeSeats() > 0;\n        Predicate<Offer> affordable = offer -> offer.price() <= budget;\n        System.out.println(visibleIds(offers, hasStock.and(affordable)));\n        System.out.println(visibleIds(offers, hasStock.negate()));\n    }\n}\n",
+      "solution": "import java.util.*;\nimport java.util.function.Predicate;\n\npublic class Main {\n    record Offer(String id, int price, int freeSeats) {}\n\n    static List<String> visibleIds(List<Offer> offers, Predicate<Offer> rule) {\n        List<String> ids = new ArrayList<>();\n        for (Offer offer : offers) {\n            if (rule.test(offer)) ids.add(offer.id());\n        }\n        return ids;\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int budget = in.nextInt();\n        int n = in.nextInt();\n        List<Offer> offers = new ArrayList<>();\n        for (int i = 0; i < n; i++) offers.add(new Offer(in.next(), in.nextInt(), in.nextInt()));\n        Predicate<Offer> hasStock = offer -> offer.freeSeats() > 0;\n        Predicate<Offer> affordable = offer -> offer.price() <= budget;\n        System.out.println(visibleIds(offers, hasStock.and(affordable)));\n        System.out.println(visibleIds(offers, hasStock.negate()));\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Два независимых фильтра",
+          "input": "100 4 C 100 1 A 80 0 D 120 1 B 30 2",
+          "expected": "[C, B]\n[A]",
+          "feedback": "На первом экране одновременно важны бюджет и свободные места. Вызывай переданный предикат."
+        },
+        {
+          "name": "Бюджет ровно ноль",
+          "input": "0 3 X 0 1 Y 1 1 Z 20 0",
+          "expected": "[X]\n[Z]",
+          "feedback": "Цена ровно по бюджету подходит, а распроданный Z попадает во второй список."
+        },
+        {
+          "name": "Пустой каталог",
+          "input": "40 0",
+          "expected": "[]\n[]",
+          "feedback": "Два вызова с пустым вводом возвращают пустые списки."
+        },
+        {
+          "name": "Все распроданы",
+          "input": "5 2 K 4 0 L 12 0",
+          "expected": "[]\n[K, L]",
+          "feedback": "Второй фильтр сохраняет порядок поступления."
+        }
+      ],
+      "reading": {
+        "book": "Introduction to Programming Using Java, 9-е издание",
+        "author": "David J. Eck",
+        "chapter": "10.6 · Generic Functional Interfaces",
+        "url": "https://math.hws.edu/javanotes/c10/s6.html",
+        "takeaway": "Функциональный интерфейс задаёт тип действия. Тогда вызывающий код выбирает поведение, а обход коллекции можно описать один раз."
+      }
+    },
+    {
+      "id": "core2-collectors",
+      "topic": "Сравнение и обработка данных",
+      "title": "Stream и отчёт по залам",
+      "minutes": 26,
+      "kind": "java",
+      "lead": "У каждой продажи есть зал, количество билетов и статус. Бухгалтеру нужна сумма выданных билетов по залам с оплаченными заказами.",
+      "theory": [
+        {
+          "title": "Поток операций",
+          "text": "stream() создаёт поток элементов коллекции. filter сохраняет подходящие элементы, map меняет представление элемента. Промежуточные операции ленивы. Работу запускает терминальная операция — например, collect. Источник можно использовать повторно, создав новый поток.",
+          "code": "long paidSales = sales.stream()\n        .filter(sale -> sale.status().equals(\"PAID\"))\n        .count();"
+        },
+        {
+          "title": "Для чего нужен Collectors",
+          "text": "groupingBy направляет элементы с одинаковым ключом в одну группу. Вложенный коллектор описывает, как объединить элементы группы. summingLong считает сумму числового поля. TreeMap::new задаёт порядок вывода ключей. В примере отдельно показан подсчёт записей по статусам.",
+          "code": "Map<String, Long> counts = sales.stream().collect(\n        Collectors.groupingBy(Sale::status, TreeMap::new, Collectors.counting()));",
+          "diagram": [
+            "filter по PAID",
+            "groupingBy по залу",
+            "Сумма quantity",
+            "Отчёт по алфавиту"
+          ]
+        }
+      ],
+      "task": "Верни Map<String,Long> с числом оплаченных билетов по каждому залу. Используй Stream, filter и Collectors.groupingBy. В отчёт входит зал с хотя бы одной записью PAID, даже если quantity равно 0. Ввод — N до 1 000, затем N троек «зал количество статус». Названия залов — заглавные латинские слова, quantity от 0 до 2 000 000 000, статус PAID или CANCELLED. Вывод — карта Java по возрастанию названий.",
+      "hints": [
+        "Для количества нужен summingLong, а не counting().",
+        "Версия groupingBy с тремя аргументами позволяет выбрать TreeMap."
+      ],
+      "starter": "import java.util.*;\nimport java.util.stream.Collectors;\n\npublic class Main {\n    record Sale(String hall, long quantity, String status) {}\n\n    static Map<String, Long> report(List<Sale> sales) {\n        return new TreeMap<>();\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        List<Sale> sales = new ArrayList<>();\n        for (int i = 0; i < n; i++) sales.add(new Sale(in.next(), in.nextLong(), in.next()));\n        System.out.println(report(sales));\n    }\n}\n",
+      "solution": "import java.util.*;\nimport java.util.stream.Collectors;\n\npublic class Main {\n    record Sale(String hall, long quantity, String status) {}\n\n    static Map<String, Long> report(List<Sale> sales) {\n        return sales.stream()\n                .filter(sale -> sale.status().equals(\"PAID\"))\n                .collect(Collectors.groupingBy(Sale::hall, TreeMap::new,\n                        Collectors.summingLong(Sale::quantity)));\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        List<Sale> sales = new ArrayList<>();\n        for (int i = 0; i < n; i++) sales.add(new Sale(in.next(), in.nextLong(), in.next()));\n        System.out.println(report(sales));\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Фильтр и несколько залов",
+          "input": "5 B 3 PAID A 5 PAID B 4 PAID A 2 CANCELLED C 7 CANCELLED",
+          "expected": "{A=5, B=7}",
+          "feedback": "Суммируй quantity только по записям PAID и сортируй названия залов."
+        },
+        {
+          "name": "Пустой отчёт",
+          "input": "0",
+          "expected": "{}",
+          "feedback": "При отсутствии записей результат — пустая карта."
+        },
+        {
+          "name": "Нулевая продажа",
+          "input": "2 Z 0 PAID A 1 CANCELLED",
+          "expected": "{Z=0}",
+          "feedback": "Нулевая PAID всё равно образует группу для Z."
+        },
+        {
+          "name": "Сумма шире int",
+          "input": "2 A 2000000000 PAID A 2000000000 PAID",
+          "expected": "{A=4000000000}",
+          "feedback": "Сумму следует накопить в long."
+        }
+      ],
+      "reading": {
+        "book": "Java Platform, Standard Edition 21 API",
+        "author": "Oracle",
+        "chapter": "Collectors · groupingBy, summingLong",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html",
+        "takeaway": "У группировки три отдельных решения — способ вычислить ключ, тип итоговой карты и правило свёртки внутри каждой группы. Их можно менять независимо, например для перехода от подсчёта продаж к сумме билетов."
+      }
+    },
+    {
+      "id": "core2-optional",
+      "topic": "Сравнение и обработка данных",
+      "title": "Optional и отсутствующий билет",
+      "minutes": 20,
+      "kind": "java",
+      "lead": "Поиск по номеру может закончиться пустым результатом. Вырази в типе метода оба нормальных исхода и подготовь текст для кассира.",
+      "theory": [
+        {
+          "title": "Результат из нуля или одного значения",
+          "text": "Optional<T> может хранить ровно одно ненулевое значение или быть пустым. Для результата поиска это позволяет явно передать оба случая. findFirst у потока уже возвращает Optional. Успешный поиск среди совпадений по порядку должен вернуть первое.",
+          "code": "Optional<String> first = List.of(\"A\", \"B\").stream().findFirst();\nString caption = first.map(String::toLowerCase).orElse(\"пусто\");"
+        },
+        {
+          "title": "Преобразование без ручной проверки null",
+          "text": "map применяет функцию только к присутствующему объекту. Для пустого Optional цепочка остается пустой. orElse задаёт готовую подпись для отсутствия. Для дорогого вычисления подписи есть orElseGet, который вызывает функцию только при пустом результате.",
+          "code": "Optional<Integer> value = Optional.of(0);\nString label = value.map(n -> \"Ряд \" + n).orElse(\"Нет данных\");",
+          "diagram": [
+            "Поиск",
+            "Найден → map",
+            "Пусто → запасная подпись"
+          ]
+        }
+      ],
+      "task": "Допиши find. Верни первый Ticket с указанным id или Optional.empty(). Ввод — N, затем N пар «id ряд», затем Q искомых идентификаторов с предшествующим числом Q. N и Q до 1 000. id чувствителен к регистру, ряд может быть нулём. Main печатает «Ряд X» либо «НЕТ» для каждого запроса. Для 1 A 0 2 A B результат — две строки «Ряд 0» и «НЕТ».",
+      "hints": [
+        "Сравни String по содержимому.",
+        "filter(...).findFirst() возвращает нужный тип даже при отсутствии совпадений."
+      ],
+      "starter": "import java.util.*;\n\npublic class Main {\n    record Ticket(String id, int row) {}\n\n    static Optional<Ticket> find(List<Ticket> tickets, String id) {\n        return Optional.empty();\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        List<Ticket> tickets = new ArrayList<>();\n        for (int i = 0; i < n; i++) tickets.add(new Ticket(in.next(), in.nextInt()));\n        int q = in.nextInt();\n        for (int i = 0; i < q; i++) {\n            String id = in.next();\n            System.out.println(find(tickets, id).map(t -> \"Ряд \" + t.row()).orElse(\"НЕТ\"));\n        }\n    }\n}\n",
+      "solution": "import java.util.*;\n\npublic class Main {\n    record Ticket(String id, int row) {}\n\n    static Optional<Ticket> find(List<Ticket> tickets, String id) {\n        return tickets.stream().filter(ticket -> ticket.id().equals(id)).findFirst();\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int n = in.nextInt();\n        List<Ticket> tickets = new ArrayList<>();\n        for (int i = 0; i < n; i++) tickets.add(new Ticket(in.next(), in.nextInt()));\n        int q = in.nextInt();\n        for (int i = 0; i < q; i++) {\n            String id = in.next();\n            System.out.println(find(tickets, id).map(t -> \"Ряд \" + t.row()).orElse(\"НЕТ\"));\n        }\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Нашёл и не нашёл",
+          "input": "2 A 2 B 7 2 B C",
+          "expected": "Ряд 7\nНЕТ",
+          "feedback": "Верни найденное значение и пустой Optional для неизвестного id."
+        },
+        {
+          "name": "Нулевой ряд",
+          "input": "1 B 0 1 B",
+          "expected": "Ряд 0",
+          "feedback": "Запись с нулевым рядом существует."
+        },
+        {
+          "name": "Порядок совпадений",
+          "input": "3 A 2 a 7 A 3 2 A a",
+          "expected": "Ряд 2\nРяд 7",
+          "feedback": "Выбери первое точное совпадение, сохрани регистр."
+        },
+        {
+          "name": "Пустой список",
+          "input": "0 1 A",
+          "expected": "НЕТ",
+          "feedback": "Не вызывай get() для пустого Optional."
+        }
+      ],
+      "reading": {
+        "book": "Java Platform, Standard Edition 21 API",
+        "author": "Oracle",
+        "chapter": "Optional · map, orElse, orElseGet",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html",
+        "takeaway": "Optional подходит для возвращаемого значения метода, когда отсутствие результата ожидаемо. Можно продолжить вычисление с помощью map и задать поведение пустого случая только в точке вывода."
+      }
+    },
+    {
+      "id": "core2-file",
+      "topic": "Файлы и время",
+      "title": "Кодировка и чтение файла по строкам",
+      "minutes": 28,
+      "kind": "java",
+      "lead": "После концерта кассы выгрузили UTF-8-файл. В каждой строке одно имя зала. Для сверки посчитай точные совпадения с заданным именем, освободив файловый дескриптор при любом исходе.",
+      "theory": [
+        {
+          "title": "От пути до текста",
+          "text": "Path описывает путь. Files.newBufferedReader открывает файл и декодирует байты в символы указанной кодировки. readLine() возвращает текст строки без перевода строки. В конце файла возвращается null, а пустая строка внутри файла — это \"\". Явное соглашение UTF-8 сохраняет кириллицу."
+        },
+        {
+          "title": "Закрытие при успехе и ошибке",
+          "text": "try с ресурсом закрывает BufferedReader при выходе, в том числе при исключении. NoSuchFileException можно отличить от других ошибок ввода-вывода. У построчного чтения объём памяти зависит от размера текущей строки.",
+          "code": "try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {\n    String first = reader.readLine();\n    System.out.println(first);\n}",
+          "diagram": [
+            "Path",
+            "Байты UTF-8",
+            "BufferedReader",
+            "Строки по очереди"
+          ]
+        }
+      ],
+      "task": "Реализуй count(Path path, String hall). Верни число строк, точно равных hall, либо −1 при отсутствии файла. Другие ошибки IOException передавай вызывающему коду. Используй UTF-8, readLine и try-with-resources. Готовый main создаёт временный файл для режима FILE. Первая строка ввода — FILE либо MISSING, вторая — искомый зал, остальные — содержимое файла. Пробелы и регистр в строках значимы.",
+      "hints": [
+        "Цикл заканчивается при readLine() == null.",
+        "Лови именно NoSuchFileException. Файл без строк и отсутствующий файл — разные случаи."
+      ],
+      "starter": "import java.io.*;\nimport java.nio.charset.StandardCharsets;\nimport java.nio.file.*;\n\npublic class Main {\n    static int count(Path path, String hall) throws IOException {\n        // Открой файл, обработай строки и особый случай отсутствия.\n        return 0;\n    }\n\n    public static void main(String[] args) throws IOException {\n        BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));\n        String mode = input.readLine();\n        String hall = input.readLine();\n        Path directory = Files.createTempDirectory(\"halls-\");\n        Path path = directory.resolve(\"attendance.txt\");\n        try {\n            if (\"FILE\".equals(mode)) {\n                try (BufferedWriter out = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {\n                    input.transferTo(out);\n                }\n            }\n            System.out.println(count(path, hall));\n        } finally {\n            Files.deleteIfExists(path);\n            Files.delete(directory);\n        }\n    }\n}\n",
+      "solution": "import java.io.*;\nimport java.nio.charset.StandardCharsets;\nimport java.nio.file.*;\n\npublic class Main {\n    static int count(Path path, String hall) throws IOException {\n        int matches = 0;\n        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {\n            String line;\n            while ((line = reader.readLine()) != null) {\n                if (line.equals(hall)) matches++;\n            }\n        } catch (NoSuchFileException missing) {\n            return -1;\n        }\n        return matches;\n    }\n\n    public static void main(String[] args) throws IOException {\n        BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));\n        String mode = input.readLine();\n        String hall = input.readLine();\n        Path directory = Files.createTempDirectory(\"halls-\");\n        Path path = directory.resolve(\"attendance.txt\");\n        try {\n            if (\"FILE\".equals(mode)) {\n                try (BufferedWriter out = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {\n                    input.transferTo(out);\n                }\n            }\n            System.out.println(count(path, hall));\n        } finally {\n            Files.deleteIfExists(path);\n            Files.delete(directory);\n        }\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Кириллица и пустая строка",
+          "input": "FILE\nЗал А\nЗал А\n\nЗал Б\nЗал А",
+          "expected": "2",
+          "feedback": "Пустая строка не означает конец. Проверь UTF-8 и равенство всей строки."
+        },
+        {
+          "name": "Файл отсутствует",
+          "input": "MISSING\nЗал А\n",
+          "expected": "-1",
+          "feedback": "Специальное значение −1 предназначено только для отсутствующего файла."
+        },
+        {
+          "name": "Существующий пустой файл",
+          "input": "FILE\nА\n",
+          "expected": "0",
+          "feedback": "Если файл открылся, но строк нет, число совпадений равно нулю."
+        },
+        {
+          "name": "Пробелы и регистр",
+          "input": "FILE\nBlue\nblue\n Blue\nBlue \nBlue\n",
+          "expected": "1",
+          "feedback": "Сохраняй исходные пробелы и регистр."
+        },
+        {
+          "name": "Разделитель CRLF",
+          "input": "FILE\r\nЖёлтый\r\nЖёлтый\r\nБелый\r\nЖёлтый\r\n",
+          "expected": "2",
+          "feedback": "readLine обрабатывает распространённые разделители строк."
+        }
+      ],
+      "reading": {
+        "book": "Introduction to Programming Using Java, 9-е издание",
+        "author": "David J. Eck",
+        "chapter": "11.2 · Files",
+        "url": "https://math.hws.edu/javanotes/c11/s2.html",
+        "takeaway": "Работа с файлами добавляет внешние условия, включая отсутствие пути и ошибки доступа. Определи контракт каждой ошибки и освобождай открытый ресурс независимо от результата чтения."
+      }
+    },
+    {
+      "id": "core2-clock",
+      "topic": "Файлы и время",
+      "title": "Срок брони с проверяемыми часами",
+      "minutes": 23,
+      "kind": "java",
+      "lead": "Сервис хранит момент создания брони и срок в секундах. Пограничную секунду трудно проверять на настоящих часах. Передадим источник времени отдельно и воспроизведём её точно.",
+      "theory": [
+        {
+          "title": "Дата, зона и момент",
+          "text": "LocalDateTime содержит местные дату и время без зоны. Для сравнения событий на общей шкале подходит Instant. OffsetDateTime переводит дату с известным смещением в Instant. Duration описывает длительность. При интервале [created, expires) момент expires уже находится за его правой границей."
+        },
+        {
+          "title": "Источник текущего времени",
+          "text": "Clock.systemUTC() даёт системное время. Clock.fixed(instant, zone) всегда возвращает один и тот же момент. Если метод получает Clock аргументом, бизнес-правило работает и в настоящем сервисе, и в повторяемом тесте.",
+          "code": "Instant instant = Instant.parse(\"2027-03-01T10:00:00Z\");\nClock clock = Clock.fixed(instant, ZoneOffset.UTC);\nSystem.out.println(Instant.now(clock));",
+          "diagram": [
+            "Создание",
+            "Длительность",
+            "Момент истечения",
+            "Сравнить с часами"
+          ]
+        }
+      ],
+      "task": "Допиши active. Бронь активна с момента created включительно и до created + ttl исключительно. Ввод — created, целое количество секунд ttl от 0 до 86 400 и проверяемый момент now. Временные метки записаны в ISO с UTC-смещением. Main создаёт фиксированные часы и печатает ACTIVE или EXPIRED. До создания тоже выводится EXPIRED.",
+      "hints": [
+        "Получай now через переданные часы.",
+        "Проверь обе границы: !now.isBefore(created) и строгое сравнение с концом интервала."
+      ],
+      "starter": "import java.time.*;\nimport java.util.Scanner;\n\npublic class Main {\n    static boolean active(Instant created, Duration ttl, Clock clock) {\n        return false;\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        Instant created = OffsetDateTime.parse(in.next()).toInstant();\n        Duration ttl = Duration.ofSeconds(in.nextLong());\n        Instant now = OffsetDateTime.parse(in.next()).toInstant();\n        Clock clock = Clock.fixed(now, ZoneOffset.UTC);\n        System.out.println(active(created, ttl, clock) ? \"ACTIVE\" : \"EXPIRED\");\n    }\n}\n",
+      "solution": "import java.time.*;\nimport java.util.Scanner;\n\npublic class Main {\n    static boolean active(Instant created, Duration ttl, Clock clock) {\n        Instant now = clock.instant();\n        Instant expires = created.plus(ttl);\n        return !now.isBefore(created) && now.isBefore(expires);\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        Instant created = OffsetDateTime.parse(in.next()).toInstant();\n        Duration ttl = Duration.ofSeconds(in.nextLong());\n        Instant now = OffsetDateTime.parse(in.next()).toInstant();\n        Clock clock = Clock.fixed(now, ZoneOffset.UTC);\n        System.out.println(active(created, ttl, clock) ? \"ACTIVE\" : \"EXPIRED\");\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Момент создания",
+          "input": "2027-03-01T10:00:00Z 60 2027-03-01T10:00:00Z",
+          "expected": "ACTIVE",
+          "feedback": "Начало положительного интервала включено."
+        },
+        {
+          "name": "Точная граница",
+          "input": "2027-03-01T10:00:00Z 60 2027-03-01T10:01:00Z",
+          "expected": "EXPIRED",
+          "feedback": "Правая граница исключена."
+        },
+        {
+          "name": "Разные смещения",
+          "input": "2027-03-01T13:00:00+03:00 60 2027-03-01T11:00:59+01:00",
+          "expected": "ACTIVE",
+          "feedback": "Сравнивай реальные моменты времени. Местное время и смещение связаны."
+        },
+        {
+          "name": "До создания",
+          "input": "2027-03-01T10:00:00Z 120 2027-03-01T09:59:59Z",
+          "expected": "EXPIRED",
+          "feedback": "До начала интервала активной брони ещё нет."
+        },
+        {
+          "name": "Нулевой срок",
+          "input": "2027-03-01T10:00:00Z 0 2027-03-01T10:00:00Z",
+          "expected": "EXPIRED",
+          "feedback": "При нулевой длительности интервал пуст."
+        }
+      ],
+      "reading": {
+        "book": "Java Platform, Standard Edition 21 API",
+        "author": "Oracle",
+        "chapter": "Clock · fixed, systemUTC, instant",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Clock.html",
+        "takeaway": "Передаваемый Clock делает источник времени явной зависимостью. Одна реализация правила может работать с реальными часами в приложении и с фиксированным моментом для проверки каждой границы."
+      }
+    },
+    {
+      "id": "core2-visibility",
+      "topic": "Потоки и согласованность",
+      "title": "Кто видит новую схему зала",
+      "minutes": 23,
+      "lead": "Один поток обновляет схему концерта, другой показывает её покупателям. Разберём, когда новый снимок становится видимым целиком.",
+      "theory": [
+        {
+          "title": "Кассир за стеклом",
+          "text": "У двух сотрудников есть доступ к одному журналу. Первый закрывает старый разворот и передаёт готовый новый. Если второй может заглянуть во время переписывания, он рискует увидеть неполную схему. В программе такой границей передачи служит операция синхронизации.",
+          "diagram": [
+            "Писатель собирает новый снимок",
+            "Публикует ссылку",
+            "Читатель берёт один снимок"
+          ]
+        },
+        {
+          "title": "Публикация через volatile",
+          "text": "Писатель создаёт новый неизменяемый список, затем записывает ссылку в volatile-поле. Читатель, прочитавший эту ссылку через то же поле, увидит и предшествовавшее заполнение списка. Каждый читатель сохраняет ссылку в локальную переменную на всю операцию. Элементы здесь — неизменяемые строки.",
+          "code": "private volatile List<String> seats = List.of();\nvoid publish(List<String> next) { seats = List.copyOf(next); }\nList<String> snapshot() { return seats; }"
+        },
+        {
+          "title": "Два писателя меняют задачу",
+          "text": "Если двое читают один старый снимок, строят каждый свой и публикуют оба, второй может затереть работу первого. Видимость и атомарность последовательности действий — разные гарантии. Нужен единый порядок обновлений, например общий монитор для всех писателей."
+        }
+      ],
+      "task": "Один поток публикует новый каталог, сто читателей только читают. Ответ на один запрос должен целиком относиться к одной версии. Как устроить чтение?",
+      "hints": [
+        "Посчитай обращения к общей ссылке за один запрос.",
+        "Может ли кто-то изменить сам опубликованный список?"
+      ],
+      "reading": {
+        "book": "The Java Language Specification, Java SE 21",
+        "author": "Oracle и сообщество OpenJDK",
+        "chapter": "§17.4.5 · Happens-before Order",
+        "url": "https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.4.5",
+        "takeaway": "Запись в volatile-поле устанавливает связь видимости с последующими чтениями того же поля. Изменяемые части составной операции требуют отдельного рассуждения."
+      },
+      "kind": "choice",
+      "options": [
+        "Хранить ArrayList в volatile-поле и пополнять тот же список во время чтения.",
+        "Создавать новый неизменяемый снимок и один раз читать volatile-ссылку в начале запроса.",
+        "Читать volatile-ссылку заново перед каждой строкой одного ответа."
+      ],
+      "answer": 1,
+      "feedback": [
+        "Ссылка прежняя, а элементы меняются во время обхода. volatile не синхронизирует операции внутри списка.",
+        "Весь запрос удерживает один готовый снимок.",
+        "При следующем чтении возможна новая версия. В ответ попадут строки разных версий."
+      ],
+      "explanation": "Одно чтение ссылки выбирает версию. Готовый неизменяемый список сохраняет содержание до конца обработки. С несколькими писателями отдельно решают конфликт обновлений."
+    },
+    {
+      "id": "core2-inventory",
+      "topic": "Потоки и согласованность",
+      "title": "Четыре потока у одной кассы",
+      "minutes": 32,
+      "lead": "Реализуй атомарную выдачу билета в одной JVM. Четыре настоящих рабочих потока будут обращаться к общему остатку.",
+      "theory": [
+        {
+          "title": "Как продать одно место дважды",
+          "text": "В остатке 1. Поток А прочитал 1 и остановился. Поток Б тоже прочитал 1. Теперь оба считают, что могут продать билет. Даже когда каждое чтение и запись по отдельности атомарны, между этими действиями проходит чужая операция.",
+          "diagram": [
+            "A читает 1",
+            "Б читает 1",
+            "Оба обещают билет"
+          ]
+        },
+        {
+          "title": "Измени остаток, пока исходное значение верно",
+          "text": "compareAndSet(old, next) проверяет ожидаемое значение и заменяет его одним действием. false означает, что прочитанное состояние устарело. Тогда можно перечитать значение и заново решить, хватает ли билетов. Альтернатива — проверка и изменение под одним общим монитором.",
+          "code": "// Пример для пополнения ограниченного счётчика\nint old = count.get();\nif (old < limit && count.compareAndSet(old, old + 1)) {\n    return true;\n}"
+        },
+        {
+          "title": "Что проверяет стенд",
+          "text": "CountDownLatch открывает старт работникам, Future.get() дожидается результата. Проверки считают успешные выдачи и остаток. Прогон проверяет наблюдаемый результат для нескольких входов. Причину корректности при любом порядке потоков объясни отдельно: где именно закрепляется право на один билет? В двух JVM каждый счётчик был бы своим."
+        }
+      ],
+      "task": "Реализуй takeOne. Верни true ровно при выдаче одного билета, false при нулевом остатке. Ввод — два неотрицательных целых: начальное число мест (до 2 147 483 647) и число заявок (до 1 000). Вывод — количество получивших билет и итоговый остаток. Пример: 2 5 → 2 0. Оставь запуск потоков из заготовки.",
+      "hints": [
+        "Проверка должна относиться к тому же состоянию, которое ты собираешься изменить.",
+        "Если другая нить успела первой, перечитай остаток.",
+        "Под общей блокировкой можно использовать обычную проверку и уменьшение. CAS позволяет решить задачу циклом."
+      ],
+      "reading": {
+        "book": "Java SE 21 API",
+        "author": "Oracle и сообщество OpenJDK",
+        "chapter": "AtomicInteger.compareAndSet",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/atomic/AtomicInteger.html#compareAndSet(int,int)",
+        "takeaway": "CAS меняет число только при совпадении ожидаемого значения. Условное изменение подходит для инварианта, который целиком помещается в одну атомарную переменную."
+      },
+      "kind": "java",
+      "starter": "import java.util.*;\nimport java.util.concurrent.*;\nimport java.util.concurrent.atomic.AtomicInteger;\n\npublic class Main {\n    static boolean takeOne(AtomicInteger left) {\n        // Выдай одно место, только если остаток положителен.\n        return false;\n    }\n\n    public static void main(String[] args) throws Exception {\n        Scanner in = new Scanner(System.in);\n        AtomicInteger left = new AtomicInteger(in.nextInt());\n        int requests = in.nextInt();\n        var pool = Executors.newFixedThreadPool(4);\n        var start = new CountDownLatch(1);\n        var answers = new ArrayList<Future<Boolean>>();\n        try {\n            for (int i = 0; i < requests; i++) {\n                answers.add(pool.submit(() -> {\n                    start.await();\n                    return takeOne(left);\n                }));\n            }\n            start.countDown();\n            int accepted = 0;\n            for (var answer : answers) {\n                if (answer.get()) accepted++;\n            }\n            System.out.println(accepted + \" \" + left.get());\n        } finally {\n            pool.shutdownNow();\n        }\n    }\n}",
+      "solution": "import java.util.*;\nimport java.util.concurrent.*;\nimport java.util.concurrent.atomic.AtomicInteger;\n\npublic class Main {\n    static boolean takeOne(AtomicInteger left) {\n        // Выдай одно место, только если остаток положителен.\n        int old;\n        do {\n            old = left.get();\n            if (old == 0) return false;\n        } while (!left.compareAndSet(old, old - 1));\n        return true;\n    }\n\n    public static void main(String[] args) throws Exception {\n        Scanner in = new Scanner(System.in);\n        AtomicInteger left = new AtomicInteger(in.nextInt());\n        int requests = in.nextInt();\n        var pool = Executors.newFixedThreadPool(4);\n        var start = new CountDownLatch(1);\n        var answers = new ArrayList<Future<Boolean>>();\n        try {\n            for (int i = 0; i < requests; i++) {\n                answers.add(pool.submit(() -> {\n                    start.await();\n                    return takeOne(left);\n                }));\n            }\n            start.countDown();\n            int accepted = 0;\n            for (var answer : answers) {\n                if (answer.get()) accepted++;\n            }\n            System.out.println(accepted + \" \" + left.get());\n        } finally {\n            pool.shutdownNow();\n        }\n    }\n}",
+      "tests": [
+        {
+          "name": "Пустой зал",
+          "input": "0 8",
+          "expected": "0 0",
+          "feedback": "При нуле откажи всем и сохрани остаток."
+        },
+        {
+          "name": "Спрос выше запаса",
+          "input": "3 50",
+          "expected": "3 0",
+          "feedback": "Число успешных выдач должно равняться трём."
+        },
+        {
+          "name": "Мест с запасом",
+          "input": "15 8",
+          "expected": "8 7",
+          "feedback": "Посчитай остаток после каждой успешной операции."
+        },
+        {
+          "name": "Без покупателей",
+          "input": "5 0",
+          "expected": "0 5",
+          "feedback": "При нуле запросов остаток сохраняется."
+        },
+        {
+          "name": "Ровно по числу мест",
+          "input": "16 16",
+          "expected": "16 0",
+          "feedback": "Каждая успешная попытка расходует ровно одно место."
+        }
+      ]
+    },
+    {
+      "id": "core2-executors",
+      "topic": "Потоки и согласованность",
+      "title": "Пул, очередь и отмена работы",
+      "minutes": 25,
+      "lead": "Проследи, куда попадёт следующая заявка, когда все работники заняты.",
+      "theory": [
+        {
+          "title": "Стойки обслуживания и очередь",
+          "text": "У кассы четыре сотрудника, в очереди помещаются ещё восемь человек. При фиксированном пуле из четырёх потоков и очереди на восемь задач это модель первых двенадцати незавершённых запросов. Она справедлива, пока ни один работник не освободился.",
+          "diagram": [
+            "4 задачи выполняются",
+            "8 ожидают",
+            "13-я требует решения"
+          ]
+        },
+        {
+          "title": "Выбери поведение при перегрузке",
+          "text": "ThreadPoolExecutor с AbortPolicy отклоняет следующую задачу исключением RejectedExecutionException. Вызывающий код превращает это в осмысленный ответ. У безразмерной очереди другой риск: задержка и удерживаемая память растут вместе с очередью.",
+          "code": "var pool = new ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS,\n    new ArrayBlockingQueue<>(8), new ThreadPoolExecutor.AbortPolicy());"
+        },
+        {
+          "title": "Срок ожидания и остановка",
+          "text": "get с тайм-аутом ограничивает ожидание вызывающего кода. Задача в пуле может по-прежнему выполняться. cancel(true) посылает прерывание, а обработчик должен уметь на него реагировать и освобождать ресурсы. Метрики глубины и возраста очереди помогают заметить накопление."
+        }
+      ],
+      "task": "Четыре задачи ждут внешний сервис, восемь стоят в очереди. Ничего ещё не завершилось. Тринадцатый submit идёт в пул из примера. Какой результат увидит вызывающий поток?",
+      "hints": [
+        "Размер пула фиксирован.",
+        "Посмотри, какая политика отказа установлена."
+      ],
+      "reading": {
+        "book": "Java SE 21 API",
+        "author": "Oracle и сообщество OpenJDK",
+        "chapter": "ThreadPoolExecutor · Queuing and rejection",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html",
+        "takeaway": "Число работников, вместимость очереди и политика отказа вместе определяют поведение под всплеском нагрузки. Эффект проверяют для конкретной конфигурации."
+      },
+      "kind": "choice",
+      "options": [
+        "submit дождётся места, поскольку очередь умеет блокировать.",
+        "submit выбросит RejectedExecutionException; вызывающий код сможет завершить запрос отказом.",
+        "Отменится самая старая задача, а новая займёт её место."
+      ],
+      "answer": 1,
+      "feedback": [
+        "Наличие блокирующей очереди не заставляет submit ждать при AbortPolicy.",
+        "Конфигурация задаёт явный отказ.",
+        "Такое поведение требует другой политики отклонения."
+      ],
+      "explanation": "При заполненной очереди и достигнутом maximumPoolSize управление переходит к AbortPolicy. Отказ происходит в потоке, вызывающем submit."
+    },
+    {
+      "id": "core2-heap",
+      "topic": "Устройство JVM и метаданные",
+      "title": "Почему растёт живая куча",
+      "minutes": 27,
+      "lead": "Разбери показания JVM билетного сервиса и выбери измерение, которое позволит проверить гипотезу об утечке.",
+      "theory": [
+        {
+          "title": "Что живёт после выхода из метода",
+          "text": "Вызов метода создаёт кадр стека с локальными значениями. Объект может оставаться достижимым после возврата, если ссылку сохранили в поле долгоживущего объекта. Пока путь от корня GC существует, сборщик учитывает объект как живой.",
+          "diagram": [
+            "Статическое поле",
+            "Map с черновиками",
+            "Бронь и её данные"
+          ]
+        },
+        {
+          "title": "Одна пила и восходящая лестница",
+          "text": "Во время интенсивной работы память растёт между сборками. Сравни размер живых данных после сопоставимых полных сборок при одной и той же нагрузке. Рост 80 → 140 → 210 МБ подсказывает гипотезу. Затем выясни, кто удерживает объекты, с помощью снимка кучи и путей к корням."
+        },
+        {
+          "title": "Проверка причинной связи",
+          "text": "Допустим, для каждого просмотренного кресла сервис кладёт новый объект в статическую Map. При постоянном составе концертов число ключей должно стабилизироваться. Проверяй состав ключей, срок жизни записи и политику удаления, затем повторяй тот же эксперимент. Увеличение heap меняет запас памяти и само по себе не объясняет рост."
+        }
+      ],
+      "task": "После каждого из трёх одинаковых прогонов при одинаковом количестве активных броней остаётся всё больше объектов BookingDraft. Какое следующее действие лучше всего проверит причину?",
+      "hints": [
+        "Какой показатель позволит увидеть владельца ссылки?",
+        "Отдели гипотезу о большом числе созданий от гипотезы об удержании."
+      ],
+      "reading": {
+        "book": "Java Platform, Standard Edition Troubleshooting Guide",
+        "author": "Oracle и сообщество OpenJDK",
+        "chapter": "Troubleshoot Memory Leaks",
+        "url": "https://docs.oracle.com/en/java/javase/21/troubleshoot/troubleshooting-memory-leaks.html",
+        "takeaway": "Сигналом служит рост живого набора. Для диагностики нужны типы удерживаемых объектов и цепочки ссылок, объясняющие их достижимость."
+      },
+      "kind": "choice",
+      "options": [
+        "Увеличить -Xmx вдвое и объявить проблему решённой, если процесс прожил дольше.",
+        "Посчитать суммарное число конструкторов BookingDraft с запуска процесса.",
+        "Сопоставить снимки кучи и посмотреть пути от BookingDraft к корням GC."
+      ],
+      "answer": 2,
+      "feedback": [
+        "Дополнительная память отодвигает исчерпание и не объясняет рост.",
+        "Большинство созданных объектов может быстро освобождаться.",
+        "Путь удержания помогает найти владельца и проверить исправление."
+      ],
+      "explanation": "Если цепочка ведёт к карте завершённых броней без удаления, появляется конкретный кандидат для исправления. После изменения повтори тот же профиль нагрузки и сравни живой набор."
+    },
+    {
+      "id": "core2-metadata",
+      "topic": "Устройство JVM и метаданные",
+      "title": "Как программа читает аннотации",
+      "minutes": 20,
+      "lead": "Разберись, почему фреймворк может увидеть пометку на методе и кто при этом выполняет действие.",
+      "theory": [
+        {
+          "title": "Наклейка и читатель",
+          "text": "Аннотация похожа на наклейку на ящике. Надпись «Хрупкое» влияет на переноску, только если её увидит и прочтёт сотрудник. В Java библиотека может получить описание метода и прочитать его метаданные через reflection."
+        },
+        {
+          "title": "Срок жизни метки",
+          "text": "При SOURCE аннотация доступна на этапе обработки исходников, при CLASS она записывается в class-файл. Политика RUNTIME сохраняет её для чтения через reflection из запущенной JVM.",
+          "code": "@Retention(RetentionPolicy.RUNTIME)\n@Target(ElementType.METHOD)\n@interface Audit {}\n\n// m — объект Method\nboolean marked = m.isAnnotationPresent(Audit.class);"
+        },
+        {
+          "title": "Интерпретация метаданных",
+          "text": "Даже видимая аннотация сама не регистрирует аудит. Код библиотеки должен найти подходящий метод и вызвать нужное действие. При отладке отдельно проверь наличие аннотации и то, что вызов проходит через обработчик.",
+          "diagram": [
+            "Class → Method",
+            "Проверка метки",
+            "Действие обработчика"
+          ]
+        }
+      ],
+      "task": "Отладчик подтвердил, что обработчик получил ровно нужный Method. Метод помечен @Audit. В объявлении @Audit есть только @Target(METHOD), а isAnnotationPresent вернул false. Какое минимальное изменение нужно для чтения во время выполнения?",
+      "hints": [
+        "Вспомни политику хранения по умолчанию.",
+        "Обработчик уже получил нужный метод."
+      ],
+      "reading": {
+        "book": "Java SE 21 API",
+        "author": "Oracle и сообщество OpenJDK",
+        "chapter": "RetentionPolicy",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/RetentionPolicy.html",
+        "takeaway": "Политика по умолчанию — CLASS. RUNTIME делает аннотацию доступной для рефлексивного чтения; поведение добавляет код, который интерпретирует метку."
+      },
+      "kind": "choice",
+      "options": [
+        "Добавить к объявлению @Audit аннотацию @Retention(RetentionPolicy.RUNTIME) и перекомпилировать класс.",
+        "Сделать помеченный метод static.",
+        "Заменить @Target(METHOD) на @Target(TYPE)."
+      ],
+      "answer": 0,
+      "feedback": [
+        "Так метаданные становятся доступны для reflection.",
+        "static меняет способ вызова метода, но не срок хранения метки.",
+        "После изменения целевой области метку нельзя будет применять к методам."
+      ],
+      "explanation": "RUNTIME удерживает метку для JVM. Проверка должна читать аннотацию именно с того метода, на котором она размещена."
+    },
+    {
+      "id": "core2-final",
+      "topic": "Итоговая практика",
+      "title": "Итог Core 2 · Сверка билетной кассы",
+      "minutes": 60,
+      "lead": "Собери отчёт из платежей и возвратов. События опаздывают и повторяются, бухгалтеру нужна воспроизводимая сумма по каждому концерту.",
+      "theory": [
+        {
+          "title": "Прочитай договор приёмки",
+          "text": "Строка события содержит id, код концерта, момент UTC и изменение суммы в копейках. Одинаковый id всегда означает те же данные. Порядок прихода произвольный. Платёж имеет положительное изменение, возврат — отрицательное. Возврат имеет собственный id. Все суммы и промежуточные итоги помещаются в long."
+        },
+        {
+          "title": "Проследи один отчёт вручную",
+          "text": "Пришли rock +100, повтор того же платежа и rock −20 с другим id. Для нужного дня результат rock 80. Отчёт для соседнего дня пуст. Если пришли +100 и −100 с разными id, концерт остаётся в отчёте с итогом 0.",
+          "diagram": [
+            "Определить день UTC",
+            "Распознать повтор",
+            "Сгруппировать по концерту",
+            "Вывести по алфавиту"
+          ]
+        },
+        {
+          "title": "Как защитить решение",
+          "text": "Для каждой коллекции сформулируй, какой вопрос она решает. Покажи тест с полуночью и тест с повторной доставкой. Оцени, сколько записей придётся хранить по числу уникальных событий и концертов. При перезапуске процесса долговечность учёта станет отдельным архитектурным требованием."
+        }
+      ],
+      "task": "Реализуй totals и сохрани формат ввода из заготовки. Первая строка: день YYYY-MM-DD и число событий. Затем id, концерт, время в ISO UTC, сумма-изменение. Отбери события заданного дня, каждый id учти единожды. Верни карту с естественным порядком имён (коды — латинские буквы). main печатает строки «концерт сумма» и EMPTY, если подходящих событий нет. Участники с нулевой суммой остаются в отчёте.",
+      "hints": [
+        "Из Instant можно получить дату через atZone(ZoneOffset.UTC).toLocalDate().",
+        "Set.add сообщает, впервые ли встретился ключ.",
+        "TreeMap хранит ключи в порядке сравнения, а Map.merge помогает суммировать long."
+      ],
+      "reading": {
+        "book": "Java SE 21 API",
+        "author": "Oracle и сообщество OpenJDK",
+        "chapter": "Instant · Момент на временной шкале",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Instant.html",
+        "takeaway": "Instant задаёт единственный момент. Чтобы отнести его к календарным суткам, нужно определить часовой пояс отчёта; в задаче зафиксирован UTC."
+      },
+      "kind": "java",
+      "starter": "import java.time.*;\nimport java.util.*;\n\npublic class Main {\n    record Entry(String id, String show, Instant time, long delta) {}\n\n    static Map<String, Long> totals(LocalDate day, List<Entry> events) {\n        // Верни суммы по концертам за день UTC, учитывая повторы.\n        return new TreeMap<>();\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        LocalDate day = LocalDate.parse(in.next());\n        int n = in.nextInt();\n        List<Entry> events = new ArrayList<>();\n        for (int i = 0; i < n; i++) {\n            events.add(new Entry(in.next(), in.next(),\n                Instant.parse(in.next()), in.nextLong()));\n        }\n        var result = totals(day, events);\n        if (result.isEmpty()) System.out.println(\"EMPTY\");\n        result.forEach((show, cents) -> System.out.println(show + \" \" + cents));\n    }\n}",
+      "tests": [
+        {
+          "name": "Пустая смена",
+          "input": "2026-03-01 0",
+          "expected": "EMPTY",
+          "feedback": "Для дня без событий нет строк отчёта."
+        },
+        {
+          "name": "Дубликаты и возврат",
+          "input": "2026-03-01 4\na rock 2026-03-01T22:00:00Z 150\nb rock 2026-03-01T06:00:00Z -40\na rock 2026-03-01T22:00:00Z 150\nc pop 2026-03-01T00:00:00Z 35",
+          "expected": "pop 35\nrock 110",
+          "feedback": "Учитывай каждое событие по id один раз и сортируй названия концертов."
+        },
+        {
+          "name": "Правая граница дня",
+          "input": "2026-03-01 3\na jazz 2026-02-28T23:59:59Z 4\nb pop 2026-03-02T00:00:00Z 70\nc jazz 2026-03-01T23:59:59Z 8",
+          "expected": "jazz 8",
+          "feedback": "День задаётся в UTC и заканчивается перед полуночью следующих суток."
+        },
+        {
+          "name": "Нулевой оборот",
+          "input": "2026-03-01 2\na rock 2026-03-01T14:00:00Z 10\nb rock 2026-03-01T12:00:00Z -10",
+          "expected": "rock 0",
+          "feedback": "Концерт участвовал в расчёте и остаётся в отчёте с нулём."
+        },
+        {
+          "name": "Сумма превышает int",
+          "input": "2026-03-01 2\na jazz 2026-03-01T14:00:00Z 2000000000\nb jazz 2026-03-01T16:00:00Z 2000000000",
+          "expected": "jazz 4000000000",
+          "feedback": "Храни денежные суммы в long."
+        },
+        {
+          "name": "Равные суммы у двух концертов",
+          "input": "2026-03-01 2\na Z 2026-03-01T14:00:00Z 10\nb A 2026-03-01T12:00:00Z 10",
+          "expected": "A 10\nZ 10",
+          "feedback": "Группируй по концерту, сортируй по его имени."
+        }
+      ],
+      "solution": "import java.time.*;\nimport java.util.*;\n\npublic class Main {\n    record Entry(String id, String show, Instant time, long delta) {}\n\n    static Map<String, Long> totals(LocalDate day, List<Entry> events) {\n        // Верни суммы по концертам за день UTC, учитывая повторы.\n        Set<String> seen = new HashSet<>();\n        Map<String, Long> byShow = new TreeMap<>();\n        for (Entry e : events) {\n            if (e.time().atZone(ZoneOffset.UTC).toLocalDate().equals(day) && seen.add(e.id())) {\n                byShow.merge(e.show(), e.delta(), Long::sum);\n            }\n        }\n        return byShow;\n    }\n\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        LocalDate day = LocalDate.parse(in.next());\n        int n = in.nextInt();\n        List<Entry> events = new ArrayList<>();\n        for (int i = 0; i < n; i++) {\n            events.add(new Entry(in.next(), in.next(),\n                Instant.parse(in.next()), in.nextLong()));\n        }\n        var result = totals(day, events);\n        if (result.isEmpty()) System.out.println(\"EMPTY\");\n        result.forEach((show, cents) -> System.out.println(show + \" \" + cents));\n    }\n}"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Касса под нагрузкой · TicketFlow</title>
+  <link rel="stylesheet" href="/lab.css">
+  <script defer src="/ui.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Касса под нагрузкой</h1>
+      <p>Когда за билетами приходят сразу несколько человек, часть запросов ждёт своей очереди. Запусти опыт и сравни задержки, занятые места в пуле и ошибки.</p>
+    </header>
+    <form id="experiment">
+      <div class="settings">
+        <div class="field">
+          <label for="scenario">Опыт</label>
+          <select id="scenario" aria-describedby="description">
+            <option value="pool">Пул обработчиков и очередь</option>
+            <option value="breaker">Отказы зависимости и circuit breaker</option>
+            <option value="profile">Профиль Java Flight Recorder</option>
+            <option value="k6">HTTP-нагрузка с k6</option>
+          </select>
+        </div>
+        <p id="description"></p>
+        <div class="field" id="slot-field" hidden>
+          <label for="after-slots">Сколько рабочих слотов во втором прогоне?</label>
+          <select id="after-slots" aria-describedby="description">
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4" selected>4</option>
+            <option value="6">6</option>
+          </select>
+        </div>
+      </div>
+      <button id="run" type="submit">Запустить опыт</button>
+    </form>
+    <p id="status" role="status"></p>
+    <section id="results" aria-labelledby="results-heading" hidden>
+      <div class="results-head">
+        <h2 id="results-heading">Результаты измерений</h2>
+        <a id="recording" href="/api/recording" download hidden>Скачать запись JFR</a>
+      </div>
+      <ul id="notes"></ul>
+      <div id="trials"></div>
+      <details>
+        <summary>Как читать перцентили</summary>
+        <p>Представь ряд из ста замеров, отсортированных по времени. p50 показывает середину ряда. p95 — границу, возле которой уже завершились примерно 95 из ста запросов, p99 — примерно 99. На небольшом наборе один медленный запрос сильно влияет на край ряда.</p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

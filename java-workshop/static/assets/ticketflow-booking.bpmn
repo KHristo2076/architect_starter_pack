@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  xmlns:modeler="http://camunda.org/schema/modeler/1.0"
+                  id="BookingDefinitions" targetNamespace="urn:ticketflow:booking"
+                  modeler:executionPlatform="Camunda Cloud">
+  <bpmn:message id="paidMessage" name="PaymentConfirmed">
+    <bpmn:extensionElements>
+      <zeebe:subscription correlationKey="= orderId"/>
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmn:process id="ticket-booking" name="Оплата забронированного билета" isExecutable="true">
+    <bpmn:startEvent id="start" name="Место забронировано">
+      <bpmn:outgoing>startWaiting</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:receiveTask id="awaitPayment" name="Дождаться оплаты" messageRef="paidMessage">
+      <bpmn:incoming>startWaiting</bpmn:incoming>
+      <bpmn:outgoing>paymentReceived</bpmn:outgoing>
+    </bpmn:receiveTask>
+    <bpmn:boundaryEvent id="paymentTimeout" name="10 минут" attachedToRef="awaitPayment" cancelActivity="true">
+      <bpmn:outgoing>timeElapsed</bpmn:outgoing>
+      <bpmn:timerEventDefinition>
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT10M</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:exclusiveGateway id="checkAmount" name="Сумма совпала?" default="amountMismatch">
+      <bpmn:incoming>paymentReceived</bpmn:incoming>
+      <bpmn:outgoing>amountMatches</bpmn:outgoing>
+      <bpmn:outgoing>amountMismatch</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="issueTicket" name="Выдать билет">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="issue-ticket" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>amountMatches</bpmn:incoming>
+      <bpmn:outgoing>ticketReady</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="refundPayment" name="Вернуть оплату">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="refund-payment" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>amountMismatch</bpmn:incoming>
+      <bpmn:outgoing>refundDone</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="releaseSeat" name="Освободить место">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="release-seat" retries="3"/>
+      </bpmn:extensionElements>
+      <bpmn:incoming>timeElapsed</bpmn:incoming>
+      <bpmn:outgoing>seatReleased</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="issued" name="Билет выдан">
+      <bpmn:incoming>ticketReady</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="refunded" name="Деньги возвращены">
+      <bpmn:incoming>refundDone</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="expired" name="Бронь истекла">
+      <bpmn:incoming>seatReleased</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="startWaiting" sourceRef="start" targetRef="awaitPayment"/>
+    <bpmn:sequenceFlow id="paymentReceived" sourceRef="awaitPayment" targetRef="checkAmount"/>
+    <bpmn:sequenceFlow id="amountMatches" name="Да" sourceRef="checkAmount" targetRef="issueTicket">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= paidMinor = priceMinor</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="amountMismatch" name="Иначе" sourceRef="checkAmount" targetRef="refundPayment"/>
+    <bpmn:sequenceFlow id="timeElapsed" sourceRef="paymentTimeout" targetRef="releaseSeat"/>
+    <bpmn:sequenceFlow id="ticketReady" sourceRef="issueTicket" targetRef="issued"/>
+    <bpmn:sequenceFlow id="refundDone" sourceRef="refundPayment" targetRef="refunded"/>
+    <bpmn:sequenceFlow id="seatReleased" sourceRef="releaseSeat" targetRef="expired"/>
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BookingDiagram">
+    <bpmndi:BPMNPlane id="BookingPlane" bpmnElement="ticket-booking">
+      <bpmndi:BPMNShape id="StartShape" bpmnElement="start">
+        <dc:Bounds x="82" y="182" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="38" y="227" width="124" height="28"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="AwaitShape" bpmnElement="awaitPayment"><dc:Bounds x="190" y="160" width="140" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="TimerShape" bpmnElement="paymentTimeout">
+        <dc:Bounds x="242" y="222" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="179" y="252" width="55" height="17"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="GatewayShape" bpmnElement="checkAmount" isMarkerVisible="true">
+        <dc:Bounds x="405" y="175" width="50" height="50"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="376" y="235" width="108" height="17"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="IssueShape" bpmnElement="issueTicket"><dc:Bounds x="540" y="160" width="140" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="RefundShape" bpmnElement="refundPayment"><dc:Bounds x="540" y="32" width="140" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="ReleaseShape" bpmnElement="releaseSeat"><dc:Bounds x="540" y="288" width="140" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="IssuedShape" bpmnElement="issued">
+        <dc:Bounds x="752" y="182" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="729" y="227" width="82" height="20"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="RefundedShape" bpmnElement="refunded">
+        <dc:Bounds x="752" y="54" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="719" y="99" width="102" height="30"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="ExpiredShape" bpmnElement="expired">
+        <dc:Bounds x="752" y="310" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="718" y="355" width="104" height="20"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="StartEdge" bpmnElement="startWaiting"><di:waypoint x="118" y="200"/><di:waypoint x="190" y="200"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="ReceivedEdge" bpmnElement="paymentReceived"><di:waypoint x="330" y="200"/><di:waypoint x="405" y="200"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MatchEdge" bpmnElement="amountMatches">
+        <di:waypoint x="455" y="200"/><di:waypoint x="540" y="200"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="483" y="178" width="23" height="16"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MismatchEdge" bpmnElement="amountMismatch">
+        <di:waypoint x="430" y="175"/><di:waypoint x="430" y="72"/><di:waypoint x="540" y="72"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="460" y="50" width="46" height="16"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="TimeoutEdge" bpmnElement="timeElapsed"><di:waypoint x="260" y="258"/><di:waypoint x="260" y="328"/><di:waypoint x="540" y="328"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="IssueEdge" bpmnElement="ticketReady"><di:waypoint x="680" y="200"/><di:waypoint x="752" y="200"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="RefundEdge" bpmnElement="refundDone"><di:waypoint x="680" y="72"/><di:waypoint x="752" y="72"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="ReleaseEdge" bpmnElement="seatReleased"><di:waypoint x="680" y="328"/><di:waypoint x="752" y="328"/></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

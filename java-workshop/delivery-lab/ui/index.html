@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5f9"><title>Выпуск кассы · TicketFlow</title>
+  <link rel="stylesheet" href="/lab.css"><script defer src="/ui.js"></script>
+</head>
+<body>
+  <main>
+    <header><a href="http://127.0.0.1:18765/#program/delivery-containers">К блоку о выпуске изменений</a>
+      <h1>Выпуск кассы</h1>
+      <p>Старая касса уже продаёт билеты. Новая умеет отвечать по изменённому контракту. Проверь, что увидит покупатель со старой версией приложения.</p></header>
+    <nav aria-label="Опыты"><a href="#identity">Две сборки</a><a href="#rollout">Пробный выпуск</a><a href="#migration">Откат после миграции</a></nav>
+    <section class="setup"><h2 id="heading"></h2><p id="prompt"></p>
+      <form id="controls"><div id="choice"><label id="variant-label" for="variant"></label><select id="variant"></select></div>
+        <button id="run">Проверить</button></form></section>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section id="evidence" hidden aria-label="Результаты опыта"></section>
+  </main>
+</body>
+</html>

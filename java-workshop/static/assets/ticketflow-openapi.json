@@ -1,0 +1,628 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "TicketFlow · учебная HTTP-касса",
+    "version": "1.0.0",
+    "description": "Касса для опытов с HTTP, повтором запросов и конкуренцией. У каждого браузера свой небольшой зал. Перед серией опытов сохрани cookie первым GET /lab/http/events. В curl используй -c jar.txt и -b jar.txt для одной серии запросов. Поля status и имена заголовков в примерах соответствуют исполняемому сервису."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Этот экземпляр учебного сайта"
+    }
+  ],
+  "paths": {
+    "/lab/http/events": {
+      "get": {
+        "operationId": "listEvents",
+        "summary": "Показать события и места своей кассы",
+        "responses": {
+          "200": {
+            "description": "Видимость мест на момент чтения.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Events"
+                },
+                "example": {
+                  "events": [
+                    {
+                      "id": "concert",
+                      "title": "Вечер TicketFlow",
+                      "seats": [
+                        {
+                          "id": "A1",
+                          "status": "FREE"
+                        },
+                        {
+                          "id": "A2",
+                          "status": "FREE"
+                        },
+                        {
+                          "id": "B1",
+                          "status": "FREE"
+                        },
+                        {
+                          "id": "B2",
+                          "status": "FREE"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/SessionCookie"
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "operationId": "headEvents",
+        "summary": "Получить заголовки списка событий",
+        "responses": {
+          "200": {
+            "description": "Те же заголовки, что у GET. Тело отсутствует.",
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/SessionCookie"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lab/http/bookings": {
+      "post": {
+        "operationId": "createBooking",
+        "summary": "Забронировать одно кресло",
+        "description": "Успешная запись закрепляет место до сброса этого учебного зала или окончания его сессии. Порядок полей JSON и пробелы не меняют смысл запроса.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Выбери ключ для одной логической попытки. Сохрани его при повторе. Ключ связывается с успешной бронью в текущей сессии.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,80}$"
+            },
+            "example": "order-42"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Два обязательных поля, без дополнительных свойств.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBooking"
+              },
+              "example": {
+                "eventId": "concert",
+                "seat": "A1"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Бронь создана или воспроизведён ранее сохранённый результат.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Booking"
+                },
+                "example": {
+                  "id": "b-123456abcdef",
+                  "eventId": "concert",
+                  "seat": "A1",
+                  "status": "BOOKED"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              },
+              "Idempotency-Replayed": {
+                "$ref": "#/components/headers/IdempotencyReplayed"
+              },
+              "Set-Cookie": {
+                "$ref": "#/components/headers/SessionCookie"
+              }
+            }
+          },
+          "400": {
+            "description": "Невозможно прочитать JSON, кодировку UTF-8 или длину тела.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "invalid_json",
+                  "message": "Тело запроса должно содержать корректный JSON в UTF-8."
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "При наличии Origin он должен совпадать с origin учебного сайта.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "forbidden",
+                  "message": "Отправь запрос с учебного сайта."
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Тело длиннее 8192 байт.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "body_too_large",
+                  "message": "Размер запроса больше 8 КиБ."
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Тело запроса передано без application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "unsupported_media_type",
+                  "message": "Передай Content-Type: application/json."
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Кресло уже занято либо ключ привязан к другой брони.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "occupied": {
+                    "value": {
+                      "code": "seat_taken",
+                      "message": "Это место уже забронировано."
+                    }
+                  },
+                  "changedRequest": {
+                    "value": {
+                      "code": "key_conflict",
+                      "message": "Этот ключ уже использован для другого запроса."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "JSON прочитан, но поля брони или ключ не прошли проверку.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "booking": {
+                    "value": {
+                      "code": "invalid_booking",
+                      "message": "Нужны eventId со значением concert и seat со значением A1, A2, B1 или B2."
+                    }
+                  },
+                  "key": {
+                    "value": {
+                      "code": "invalid_key",
+                      "message": "Ключ должен содержать 1–80 латинских букв, цифр или знаков . _ : -."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lab/http/bookings/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Идентификатор из ответа 201 или заголовка Location.",
+          "schema": {
+            "type": "string",
+            "pattern": "^b-[a-f0-9]{12}$"
+          },
+          "example": "b-123456abcdef"
+        }
+      ],
+      "get": {
+        "operationId": "getBooking",
+        "summary": "Прочитать свою бронь",
+        "responses": {
+          "200": {
+            "description": "Сохранённая бронь текущего учебного зала.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Booking"
+                },
+                "example": {
+                  "id": "b-123456abcdef",
+                  "eventId": "concert",
+                  "seat": "A1",
+                  "status": "BOOKED"
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/SessionCookie"
+              }
+            }
+          },
+          "404": {
+            "description": "Проверь идентификатор и сессию.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "not_found",
+                  "message": "Бронь не найдена в этом учебном зале."
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "operationId": "headBooking",
+        "summary": "Проверить наличие брони по заголовкам",
+        "responses": {
+          "200": {
+            "description": "Бронь найдена. Тело отсутствует.",
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/SessionCookie"
+              }
+            }
+          },
+          "404": {
+            "description": "Для этой сессии брони нет. Тело отсутствует."
+          }
+        }
+      }
+    },
+    "/lab/http/reset": {
+      "post": {
+        "operationId": "resetSessionHall",
+        "summary": "Освободить места своей кассы",
+        "description": "Удаляет брони и запомненные ключи этой учебной сессии. Прогресс прохождения курса хранится отдельно.",
+        "requestBody": {
+          "required": false,
+          "description": "Достаточно POST без тела. Допускается пустой JSON-объект.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              },
+              "example": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Кресла освобождены, запомненные запросы очищены.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reset"
+                },
+                "example": {
+                  "reset": true
+                }
+              }
+            },
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/SessionCookie"
+              }
+            }
+          },
+          "400": {
+            "description": "Невозможно прочитать JSON, кодировку UTF-8 или длину тела.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "invalid_json",
+                  "message": "Тело запроса должно содержать корректный JSON в UTF-8."
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "При наличии Origin он должен совпадать с origin учебного сайта.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "forbidden",
+                  "message": "Отправь запрос с учебного сайта."
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Тело длиннее 8192 байт.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "body_too_large",
+                  "message": "Размер запроса больше 8 КиБ."
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Тело запроса передано без application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "unsupported_media_type",
+                  "message": "Передай Content-Type: application/json."
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Передай пустое тело или объект {}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "code": "invalid_reset",
+                  "message": "Для сброса отправь пустое тело или объект {}."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SeatId": {
+        "type": "string",
+        "enum": [
+          "A1",
+          "A2",
+          "B1",
+          "B2"
+        ]
+      },
+      "Seat": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SeatId"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "FREE",
+              "BOOKED"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "const": "concert"
+          },
+          "title": {
+            "type": "string",
+            "const": "Вечер TicketFlow"
+          },
+          "seats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Seat"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "seats"
+        ]
+      },
+      "Events": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "events"
+        ]
+      },
+      "CreateBooking": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "const": "concert"
+          },
+          "seat": {
+            "$ref": "#/components/schemas/SeatId"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "seat"
+        ]
+      },
+      "Booking": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^b-[a-f0-9]{12}$"
+          },
+          "eventId": {
+            "type": "string",
+            "const": "concert"
+          },
+          "seat": {
+            "$ref": "#/components/schemas/SeatId"
+          },
+          "status": {
+            "type": "string",
+            "const": "BOOKED"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "eventId",
+          "seat",
+          "status"
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "invalid_json",
+              "invalid_booking",
+              "invalid_key",
+              "key_conflict",
+              "seat_taken",
+              "not_found",
+              "unsupported_media_type",
+              "body_too_large",
+              "forbidden",
+              "invalid_reset",
+              "method_not_allowed"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "Reset": {
+        "type": "object",
+        "properties": {
+          "reset": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "reset"
+        ]
+      }
+    },
+    "headers": {
+      "SessionCookie": {
+        "description": "При первом обращении или истёкшей сессии сервер выдаёт ticketflow_lab. Браузер отправляет её автоматически в пределах /lab/http в течение суток.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Location": {
+        "description": "Относительный URI созданной брони. Повтор с тем же ключом возвращает тот же адрес.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uri-reference"
+        },
+        "example": "/lab/http/bookings/b-123456abcdef"
+      },
+      "IdempotencyReplayed": {
+        "description": "Присутствует при повторе успешного запроса с прежним ключом и тем же выбором.",
+        "schema": {
+          "type": "string",
+          "const": "true"
+        }
+      }
+    },
+    "securitySchemes": {
+      "LabSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "ticketflow_lab",
+        "description": "Сервер создаёт учебную сессию автоматически. Чтобы получить доступ к созданной ранее брони, отправь ту же cookie."
+      }
+    }
+  },
+  "security": [
+    {
+      "LabSession": []
+    },
+    {}
+  ]
+}

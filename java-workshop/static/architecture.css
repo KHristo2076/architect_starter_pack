@@ -1,0 +1,62 @@
+.arch-model { margin: 18px 0; padding: 18px; border: 1px solid #c8c0da; border-radius: 12px; background: #f7f5fc; }
+.arch-model h3, .arch-model figure { margin: 0; }
+.arch-model label, .adr-note { display: grid; gap: 8px; }
+.arch-model input { width: 100%; accent-color: #6951ac; }
+.arch-model output { display: block; margin-top: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.model-toggle { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.model-toggle [aria-pressed=true] { background: #524580; color: white; }
+.c4-view { text-align: center; }
+.c4-node { max-width: 325px; margin: auto; display: grid; gap: 3px; padding: 9px; color: white; background: #554287; border-radius: 8px; }
+.c4-node small { color: #f1ecff; }
+.c4-external { background: #415765; }
+.c4-store { background: #236657; }
+.c4-edge { color: #474454; font-size: .86rem; padding: 6px; }
+.c4-boundary { border: 2px dashed #9a8fba; border-radius: 9px; padding: 10px; }
+.c4-boundary b { display: block; margin-bottom: 6px; }
+.c4-view figcaption { margin-top: 12px; text-align: left; }
+.adr-picks { grid-template-columns: 1fr; }
+.adr-note { margin: 16px 0 6px; font-weight: 600; }
+.adr-note textarea { font: inherit; padding: 10px; border: 1px solid #aaa1ba; border-radius: 8px; width: 100%; }
+.c4-branches { display: grid; grid-template-columns: 3fr 2fr; align-items: start; gap: 10px; }
+.c4-payment { padding-top: 21px; }
+@media (max-width: 640px) {
+  .c4-branches { grid-template-columns: 1fr; }
+  .c4-payment { padding-top: 0; }
+}
+.retry-bins > div { display: grid; grid-template-columns: 80px 1fr 30px; gap: 8px; align-items: center; padding: 2px 0; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.retry-bins i { height: 12px; background: #66518d; border-radius: 2px; }
+.group-workers { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(130px,100%),1fr)); gap: 8px; margin-top: 12px; }
+.group-workers > div { display: grid; gap: 4px; background: white; border-radius: 6px; border-top: 4px solid #6c5a95; padding: 10px; }
+.group-model select { padding: 6px; max-width: 180px; font: inherit; }
+.booking-clock { position: relative; margin: 12px 0 30px; height: 14px; background: #e4dff0; border-radius: 6px; }
+.booking-window { height: 100%; background: #6951ac; border-radius: inherit; }
+.booking-payment { position: absolute; left: 70%; top: -3px; border-left: 2px solid #34274e; padding: 18px 0 0 4px; white-space: nowrap; font-size: .85rem; }
+.booking-timer .timer-status:empty { display: none; }
+.shard-bars > div { display: grid; grid-template-columns: auto 1fr 4ch; align-items: center; gap: 12px; margin: 6px 0; }
+.shard-bars meter { width: 100%; accent-color: #6951ac; }
+.shard-bars strong { text-align: right; font-variant-numeric: tabular-nums; }
+
+:root[data-theme="dark"] .arch-model {
+  background: var(--bg);
+  border-color: var(--line);
+}
+:root[data-theme="dark"] :is(.arch-model input, .shard-bars meter) { accent-color: var(--purple); }
+:root[data-theme="dark"] .model-toggle [aria-pressed=true] {
+  background: var(--purple);
+  border-color: var(--purple);
+  color: var(--on-action);
+}
+:root[data-theme="dark"] .c4-edge { color: var(--sub); }
+:root[data-theme="dark"] .c4-boundary { border-color: #9a86be; }
+:root[data-theme="dark"] :is(.adr-note textarea, .group-model select) {
+  background: var(--field);
+  border-color: var(--field-line);
+  color: var(--ink);
+}
+:root[data-theme="dark"] :is(.retry-bins i, .booking-window) { background: var(--purple); }
+:root[data-theme="dark"] .group-workers > div {
+  background: var(--paper);
+  border-color: var(--purple);
+}
+:root[data-theme="dark"] .booking-clock { background: var(--line); }
+:root[data-theme="dark"] .booking-payment { border-color: var(--ink); }

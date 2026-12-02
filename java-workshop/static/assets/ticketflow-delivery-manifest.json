@@ -1,0 +1,70 @@
+{
+  "version": "2.0.0",
+  "imageId": "sha256:0cdd2ca46dd80ac95f21ecf8bc5ff70b3f83b1763f7602e1644d14610a867bfb",
+  "jarSha256": "7243e6282895c1591a2956b849dc04c3b3eb9105d334d9e4d086f683413173e1",
+  "platform": "linux/arm64",
+  "revision": "d98d878eb0bd2f1e160b2dbd8f8f640a465a92a9",
+  "profile": "healthy",
+  "archiveSha256": "fdc51aa89cab3e90993c7e6a28a1ac557931946ed6561e9b081b72f7c7cec66c",
+  "evidence": {
+    "identity": {
+      "stable": {
+        "version": "1.0.0",
+        "imageId": "sha256:891f007b51ae11b58cd42defd436999e87986355e5cdf2fb8eb3b5c6b560b892",
+        "jarSha256": "432f9162f70e0698b00fdcb8ba5bd0f43dd66962dc87c7fdde37c0cadd38d77e",
+        "platform": "linux/arm64"
+      },
+      "candidate": {
+        "version": "2.0.0",
+        "imageId": "sha256:0cdd2ca46dd80ac95f21ecf8bc5ff70b3f83b1763f7602e1644d14610a867bfb",
+        "jarSha256": "7243e6282895c1591a2956b849dc04c3b3eb9105d334d9e4d086f683413173e1",
+        "platform": "linux/arm64"
+      }
+    },
+    "baseline": {
+      "stable": {
+        "requests": 40,
+        "httpOk": 40,
+        "compatible": 40
+      },
+      "candidate": {
+        "requests": 0,
+        "httpOk": 0,
+        "compatible": 0
+      }
+    },
+    "canary": {
+      "stable": {
+        "requests": 32,
+        "httpOk": 32,
+        "compatible": 32
+      },
+      "candidate": {
+        "requests": 8,
+        "httpOk": 8,
+        "compatible": 8
+      }
+    },
+    "migration": {
+      "oldReadOk": true,
+      "newReadOk": true,
+      "rollbackReadOk": true,
+      "rollbackWriteOk": true,
+      "finalV1ReadOk": true,
+      "finalV2ReadOk": true,
+      "preserved": true
+    },
+    "promotion": {
+      "stable": {
+        "requests": 0,
+        "httpOk": 0,
+        "compatible": 0
+      },
+      "candidate": {
+        "requests": 40,
+        "httpOk": 40,
+        "compatible": 40
+      }
+    }
+  }
+}

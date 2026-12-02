@@ -1,0 +1,93 @@
+.http-lab, .net-flight {
+  margin: 20px 0;
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid #dcd4f1;
+  border-radius: 14px;
+  background: #f9f7fe;
+}
+.http-lab > summary, .net-flight figcaption {
+  font-weight: 650;
+  font-size: 1rem;
+  color: #473276;
+}
+.http-lab summary { cursor: pointer; }
+.lab-instruction, .lab-form, .lab-replies pre, .flight-display p, .net-flight > small {
+  font-size: .88rem;
+  line-height: 1.6;
+}
+.lab-instruction { margin: 12px 0; color: var(--sub); }
+.lab-address { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; }
+.lab-form label { display: grid; gap: 4px; font-size: .78rem; font-weight: 600; }
+.lab-form input:not([type="checkbox"]), .lab-form textarea, .lab-form select {
+  border: 1px solid #cac5d7;
+  border-radius: 7px;
+  width: 100%;
+  min-width: 0;
+  background: white;
+  color: var(--ink);
+  padding: 8px;
+  font: .85rem/1.45 ui-monospace, monospace;
+}
+.lab-form textarea { resize: vertical; }
+.lab-form .lab-post:not([hidden]) { display: grid; gap: 9px; margin-top: 9px; }
+.lab-form .lab-loss { display: flex; align-items: center; gap: 8px; }
+.lab-loss input { accent-color: var(--purple); }
+.lab-actions, .flight-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.lab-actions .btn { font-size: .8rem; }
+.lab-session { display: block; margin-top: 9px; color: var(--sub); line-height: 1.5; }
+.lab-replies details { margin-top: 10px; padding: 10px; background: white; border-radius: 8px; }
+.lab-replies summary, .lab-replies pre { overflow-wrap: anywhere; font: .84rem/1.55 ui-monospace, monospace; }
+.lab-replies summary { color: var(--deep); font-weight: 650; }
+.lab-replies pre { margin: 12px 0 0; padding: 12px; background: #292738; color: #eeeafb; border-radius: 6px; white-space: pre-wrap; }
+.lab-replies .text-link { margin: 9px 0 0; border: 0; background: transparent; padding: 4px; }
+#http-sequence { margin-top: 22px; }
+#http-sequence h3 { margin: 12px 0 8px; font-size: .9rem; color: var(--sub); }
+.step-bank { display: grid; gap: 6px; }
+.step-bank button, .step-list button, .flight-controls button {
+  background: white;
+  border: 1px solid #cbc2e1;
+  border-radius: 8px;
+  color: var(--deep);
+  padding: 8px 11px;
+  font-size: .86rem;
+  text-align: left;
+}
+.step-bank button:hover, .step-list button:hover { background: var(--lilac); }
+.step-list { margin: 0; padding-left: 1.55em; }
+.step-list li { border-bottom: 1px solid var(--line); padding: 7px 0; line-height: 1.5; font-size: .87rem; }
+.step-list li::marker { color: var(--deep); font-weight: 650; }
+.step-list span { margin-right: 7px; }
+.step-list button { padding: 2px 8px; margin: 2px; min-height: 28px; }
+.net-flight { margin-bottom: 0; }
+.net-flight > small { display: block; color: var(--sub); margin-top: 4px; }
+.flight-controls button { font: 600 .85rem/1.3 ui-monospace, monospace; }
+.flight-controls button[aria-pressed=true] { background: var(--deep); border-color: var(--deep); color: white; }
+.flight-display { display: grid; gap: 7px; color: #f8f6fe; background: #302a46; padding: 16px; border-radius: 10px; margin-top: 12px; }
+.flight-display small { font-size: .77rem; color: #d7cefa; }
+.flight-display code { color: #b7ead9; font-size: .84rem; overflow-wrap: anywhere; }
+.story-section .flight-display p { color: #efebf5; font-size: .88rem; line-height: 1.5; margin: 0; }
+@media (max-width: 480px) {
+  .lab-address { grid-template-columns: 1fr; }
+  .lab-actions .btn { width: 100%; }
+}
+
+:root[data-theme="dark"] :is(.http-lab, .net-flight) {
+  background: var(--bg);
+  border-color: var(--line);
+}
+:root[data-theme="dark"] :is(.http-lab > summary, .net-flight figcaption) { color: var(--deep); }
+:root[data-theme="dark"] .lab-form :is(input:not([type="checkbox"]), textarea, select) {
+  background: var(--field);
+  border-color: var(--field-line);
+}
+:root[data-theme="dark"] .lab-replies details { background: var(--paper); }
+:root[data-theme="dark"] :is(.step-bank, .step-list, .flight-controls) button {
+  background: var(--paper);
+  border-color: var(--field-line);
+}
+:root[data-theme="dark"] :is(.step-bank, .step-list, .flight-controls) button:hover { background: var(--lilac); }
+:root[data-theme="dark"] .flight-controls button[aria-pressed=true] {
+  background: var(--purple);
+  border-color: var(--purple);
+  color: var(--on-action);
+}

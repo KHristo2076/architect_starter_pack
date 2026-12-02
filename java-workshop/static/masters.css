@@ -1,0 +1,89 @@
+.masters-entry {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  margin-top: 1rem;
+  border: 1px solid #dbd3ef;
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.masters-entry:hover, .master-read:hover { border-color: var(--purple); }
+.masters-entry strong, .masters-entry small { display: block; }
+.masters-entry strong { font-size: 1.05rem; }
+.masters-entry small { margin-top: .25rem; font-size: .925rem; color: var(--sub); }
+.masters-cover {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(14rem, .85fr);
+  gap: clamp(1.5rem, 4vw, 4rem);
+  align-items: center;
+  padding: clamp(1.5rem, 3.5vw, 3.5rem);
+  border-radius: var(--radius);
+  background: #efebfb;
+  border: 1px solid #dfd8ef;
+}
+.masters-cover p { max-width: 56ch; font-size: 1.02rem; line-height: 1.65; margin: .9rem 0 1.15rem; }
+.masters-stats { padding: 1.15rem 1.35rem; background: #faf9fe; border: 1px solid #ddd6ee; border-radius: 14px; }
+.masters-stats > span { display: flex; align-items: center; gap: .55rem; color: var(--deep); font-weight: 650; font-size: .92rem; }
+.masters-stats dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 1rem 0; }
+.masters-stats dl > div { display: flex; flex-direction: column-reverse; }
+.masters-stats dt, .masters-stats .bar-label { font-size: .88rem; color: var(--sub); }
+.masters-stats dd { color: var(--ink); margin: 0; line-height: 1.2; font-size: 1.8rem; font-weight: 680; font-variant-numeric: tabular-nums; }
+.master-read { margin: .1rem 0 .75rem; }
+.master-intro, .masters-sources, .reader-contents { background: #faf9fd; border: 1px solid var(--line); border-radius: 12px; padding: .9rem 1.15rem; }
+.master-intro summary, .masters-sources summary, .dossier-section summary { cursor: pointer; font-weight: 650; }
+.master-intro p, .reader-intro p, .master-chapter .story-section p, .graduate-lesson .story-section p { white-space: pre-line; }
+.master-reading-link { margin-top: .8rem; }
+.master-intro h4 { margin: 1.2rem 0 .4rem; font-size: 1.05rem; }
+.master-intro p, .reader-intro p, .dossier p, .masters-sources li, .masters-sources p { line-height: 1.7; max-width: 78ch; }
+.master-recall { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .85rem; margin: 1rem 0; color: var(--sub); font-size: .89rem; }
+.master-recall a, .masters-sources a, .reader-contents a { color: var(--deep); text-decoration: underline; text-underline-offset: .16em; }
+.masters-sources { margin-top: 1.5rem; background: white; }
+.masters-sources p { margin-top: .8rem; }
+.masters-sources li + li { margin-top: .5rem; }
+.master-reader { max-width: 53rem; margin: 0 auto; }
+.master-reader > .text-link { margin-bottom: 1.3rem; }
+.reader-contents { display: block; padding: 1.25rem 1.5rem; margin: 1rem 0 2rem; }
+.reader-contents h2, .reader-intro h2 { font-size: 1.25rem; line-height: 1.35; }
+.reader-contents ol { margin: .55rem 0 0; padding-left: 1.4rem; }
+.reader-contents li { padding: .22rem 0; line-height: 1.5; }
+.reader-intro { margin: 1.35rem 0; }
+.reader-intro p, .dossier > p { margin-top: .5rem; }
+.master-chapter { border-top: 1px solid var(--line); margin: 2.4rem 0; padding-top: 1.5rem; scroll-margin-top: 1rem; }
+.master-topic { color: var(--deep); font-weight: 650; font-size: .94rem; }
+.master-chapter > h2 { font-size: clamp(1.55rem, 3vw, 2rem); line-height: 1.25; margin-top: .4rem; }
+.chapter-lead { color: var(--sub); line-height: 1.65; margin: .6rem 0 1rem; }
+.master-chapter .story-section h3 { font-size: 1.24rem; line-height: 1.3; letter-spacing: -.035em; }
+.master-chapter .book-heading h3 { font-size: 1rem; color: #4b3b76; }
+.master-chapter:focus-visible { outline: 2px solid var(--purple); outline-offset: 4px; }
+.dossier { margin-top: 1rem; }
+.dossier-section { border-bottom: 1px solid var(--line); padding: .9rem 0; }
+.dossier-section label { display: block; margin: .65rem 0 .4rem; line-height: 1.6; font-size: .95rem; color: var(--sub); }
+.dossier-section textarea { display: block; width: 100%; border: 1px solid #bdb5d3; border-radius: 9px; background: var(--paper); padding: .7rem .9rem; line-height: 1.5; resize: vertical; color: var(--ink); }
+.dossier .lesson-actions { gap: .5rem; flex-wrap: wrap; }
+.dossier .save-state { display: block; margin-top: .4rem; }
+@media (max-width: 900px) {
+  .masters-cover { grid-template-columns: minmax(0, 1fr); gap: 1.15rem; }
+  .masters-stats { max-width: 27rem; }
+}
+@media (max-width: 480px) {
+  .masters-cover { padding: 1.15rem; }
+  .masters-entry { padding: .85rem; gap: .65rem; }
+  .masters-stats { padding: 1rem; }
+}
+
+:root[data-theme="dark"] .masters-entry { border-color: var(--line); }
+:root[data-theme="dark"] .masters-entry:hover { border-color: var(--purple); }
+:root[data-theme="dark"] .masters-cover {
+  background: var(--lilac);
+  border-color: var(--line);
+}
+:root[data-theme="dark"] :is(.masters-stats, .master-intro, .reader-contents, .masters-sources) {
+  background: var(--paper);
+  border-color: var(--line);
+}
+:root[data-theme="dark"] .master-chapter .book-heading h3 { color: var(--deep); }
+:root[data-theme="dark"] .dossier-section textarea {
+  background: var(--field);
+  border-color: var(--field-line);
+}

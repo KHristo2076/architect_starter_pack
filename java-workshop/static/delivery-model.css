@@ -1,0 +1,17 @@
+.delivery-model .delivery-path, .delivery-model .delivery-storage { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 14px 0; }
+.delivery-path > span, .delivery-storage > div { display: grid; align-content: center; padding: 9px 11px; border-radius: 7px; overflow-wrap: anywhere; }
+.delivery-path > span { background: #514775; color: white; }
+.delivery-path b { display: inline; }
+.delivery-storage > div { background: white; border-top: 4px solid #927baa; }
+.delivery-storage > div:last-child { border-color: #518471; }
+.delivery-storage dt { font-size: .9rem; color: #524c61; }
+.delivery-storage dd { margin: 0; font-weight: 650; }
+.delivery-storage small { line-height: 1.35; color: #615969; }
+@media(max-width:600px) { .delivery-model .delivery-storage { grid-template-columns: 1fr; } .delivery-path > span { font-size: .85rem; padding: 7px; } }
+
+:root[data-theme="dark"] .delivery-storage > div {
+  background: var(--paper);
+  border-color: var(--purple);
+}
+:root[data-theme="dark"] .delivery-storage > div:last-child { border-color: var(--green); }
+:root[data-theme="dark"] .delivery-storage :is(dt, small) { color: var(--sub); }

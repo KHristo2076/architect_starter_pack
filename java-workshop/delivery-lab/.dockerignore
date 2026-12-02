@@ -1,0 +1,5 @@
+.git
+.github
+dist
+*.bundle
+**/__pycache__

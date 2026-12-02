@@ -1,0 +1,34 @@
+syntax = "proto3";
+package ticketflow.pricing;
+option java_package = "lab.contract";
+option java_multiple_files = true;
+
+service Pricing {
+  rpc GetQuote (QuoteRequest) returns (Quote);
+  rpc WatchAvailability (QuoteRequest) returns (stream Availability);
+  rpc FixQuote (FixRequest) returns (Receipt);
+}
+
+message QuoteRequest {
+  string seat = 1;
+  int32 delay_ms = 2; // Задержка для учебного опыта.
+}
+message Quote {
+  string seat = 1;
+  int64 amount_minor = 2;
+  string currency = 3; // Добавлено во второй версии.
+  reserved 4;
+  reserved "old_label";
+}
+message Availability {
+  int32 revision = 1;
+  int32 free_seats = 2;
+}
+message FixRequest {
+  string operation_id = 1;
+  string seat = 2;
+}
+message Receipt {
+  int64 receipt_id = 1;
+  bool replay = 2;
+}

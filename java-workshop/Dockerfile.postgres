@@ -1,0 +1,4 @@
+FROM postgres:17
+RUN useradd --uid 1010 --no-create-home --shell /usr/sbin/nologin workshop
+COPY backend/pg_init/ /opt/workshop-pg/
+RUN ln -s /opt/workshop-pg/init.sql /docker-entrypoint-initdb.d/10-workshop.sql

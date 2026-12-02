@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f8fb">
+  <title>Оплата брони · Лаборатория BPMN</title>
+  <link rel="stylesheet" href="/diagram-js.css">
+  <link rel="stylesheet" href="/bpmn-js.css">
+  <link rel="stylesheet" href="/lab.css">
+  <script defer src="/viewer.js"></script>
+  <script defer src="/ui.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Оплата брони</h1>
+    <p class="intro">За покупателем держат место до срока на таймере. Выбери, что сделает банк или обработчик билетов. Camunda выполнит модель, и ты сможешь проследить судьбу брони по шагам.</p>
+
+    <form id="experiment">
+      <div class="field">
+        <label for="scenario">Сценарий</label>
+        <select id="scenario" aria-describedby="description">
+          <option value="paid">Оплата вовремя</option>
+          <option value="timeout">Время брони истекло</option>
+          <option value="wrong-amount">Сумма отличается от цены</option>
+          <option value="wrong-order">Подтверждён чужой заказ</option>
+          <option value="duplicate">Банк повторил подтверждение</option>
+          <option value="redelivery">Обработчик остановился после выдачи</option>
+        </select>
+      </div>
+      <button id="run" class="primary" type="submit">Запустить</button>
+      <p id="description"></p>
+    </form>
+    <p id="status" role="status">Каждый запуск создаёт отдельный учебный экземпляр.</p>
+
+    <section class="panel" aria-labelledby="model-title">
+      <div class="panel-head">
+        <h2 id="model-title">Схема бронирования</h2>
+        <a href="/booking.bpmn" download="booking.bpmn">Скачать BPMN</a>
+      </div>
+      <div class="diagram-wrap">
+        <div id="diagram" role="region" aria-label="Исполняемая схема бронирования. После запуска выделен узел выбранного шага."></div>
+        <p id="diagram-status" role="status">Загружаем схему…</p>
+      </div>
+      <div class="diagram-tools">
+        <small>Круг — событие · Прямоугольник — задача · Ромб — выбор пути</small>
+        <div class="scale" aria-label="Масштаб схемы">
+          <button type="button" id="smaller" disabled aria-label="Уменьшить схему">−</button>
+          <button type="button" id="larger" disabled aria-label="Увеличить схему">+</button>
+          <button type="button" id="fit" disabled>Вся схема</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="replay" class="panel replay" aria-labelledby="trace-title" hidden>
+      <div class="panel-head">
+        <h2 id="trace-title">Ход процесса</h2>
+        <span id="counter"></span>
+      </div>
+      <div class="step" aria-live="polite" aria-atomic="true">
+        <h3 id="step-title"></h3>
+        <p id="step-detail"></p>
+        <code id="step-id"></code>
+      </div>
+      <nav aria-label="Просмотр шагов">
+        <button type="button" id="prev">Предыдущий шаг</button>
+        <button type="button" id="next">Следующий шаг</button>
+      </nav>
+      <details>
+        <summary>Итог прогона</summary>
+        <p id="outcome"></p>
+        <dl class="metrics">
+          <div><dt>Выдано билетов</dt><dd id="tickets"></dd></div>
+          <div><dt>Возвратов</dt><dd id="refunds"></dd></div>
+          <div><dt>Мест освобождено</dt><dd id="released"></dd></div>
+          <div><dt>Активаций заданий</dt><dd id="attempts"></dd></div>
+        </dl>
+        <p class="context" id="context"></p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

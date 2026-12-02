@@ -1,0 +1,53 @@
+services:
+  sales-broker:
+    image: apache/kafka:4.1.1
+    environment:
+      CLUSTER_ID: zSXeL6kGQkWrJqB8l4FvAg
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@sales-broker:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://sales-broker:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_CLEANER_DEDUPE_BUFFER_SIZE: 8388608
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m -XX:ActiveProcessorCount=2"
+    volumes: [sales-log:/var/lib/kafka/data]
+    networks: [sales-link]
+    mem_limit: 480m
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9092"]
+      interval: 5s
+      timeout: 2s
+      retries: 15
+    restart: always
+  sales-lab:
+    build: .
+    environment:
+      KAFKA_BOOTSTRAP: sales-broker:9092
+    networks: [default, sales-link]
+    ports: ["127.0.0.1:${TICKETFLOW_KAFKA_PORT:-18770}:8080"]
+    volumes: [sales-ledger:/data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 208m
+    depends_on:
+      sales-broker: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; echo -ne 'GET / HTTP/1.0\r\n\r\n' >&3; head -1 <&3 | grep -q 200"]
+      interval: 8s
+      timeout: 3s
+      retries: 10
+    restart: always
+networks:
+  sales-link: {internal: true}
+volumes:
+  sales-log:
+  sales-ledger:

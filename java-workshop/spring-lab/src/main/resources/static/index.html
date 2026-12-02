@@ -1,0 +1,35 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Касса TicketFlow · Spring MVC</title><style>
+*{box-sizing:border-box}body{max-width:740px;margin:0 auto;padding:clamp(12px,4vw,36px);font:16px/1.5 system-ui;color:#261f36;background:#f8f6fc}h1{font-size:1.55rem;margin:0}label{display:block;font-weight:600}textarea{width:100%;margin:5px 0;padding:10px;font:1rem/1.5 monospace;border:1px solid #9487aa;border-radius:8px}button{font:inherit;border:1px solid #9a8ab0;background:white;color:#442f61;border-radius:8px;padding:8px 12px;cursor:pointer}button[type=submit]{background:#513b94;color:white}button:disabled{opacity:.6}section{display:flex;flex-wrap:wrap;gap:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#302939;color:#fbf8ff;padding:14px;border-radius:9px}a{color:#513b94}
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; }
+  body { color: #f2eff9; background: #201e29; }
+  textarea, button { color: #f2eff9; background: #2b2837; border-color: #897f9b; }
+  button[type=submit] { color: #211833; background: #ba9dff; border-color: #ba9dff; }
+  pre { color: #f2eff9; background: #15131d; }
+  a { color: #d0baff; }
+  :focus-visible { outline: 3px solid #d0baff; outline-offset: 2px; }
+}
+</style>
+<h1>Касса TicketFlow</h1><p>Забронируй A1, затем отправь тот же запрос ещё раз. Что изменится в ответе? Чтобы проверить валидацию, попробуй Z9.</p>
+<form><label for="body">POST /bookings · application/json</label><textarea id="body" rows="2" spellcheck="false">{"seat":"A1"}</textarea><section><button type="submit">Отправить POST</button><button type="button" id="reset">Начать с пустого зала</button></section></form>
+<div aria-live="polite"><pre id="result">Здесь появятся статус, заголовки и тело ответа.</pre><a id="location" hidden>Прочитать бронь по Location</a></div>
+<script>
+const form=document.querySelector("form"), result=document.querySelector("#result"), link=document.querySelector("#location");
+async function send(path, options) {
+  link.hidden=true;
+  const buttons=form.querySelectorAll("button"); buttons.forEach(b=>b.disabled=true);
+  try {
+    const response=await fetch(path,options);
+    const lines=[options.method+" "+path+" → "+response.status];
+    for(const key of ["Content-Type","Location","X-Request-Id"]) if(response.headers.has(key)) lines.push(key+": "+response.headers.get(key));
+    lines.push("",await response.text()); result.textContent=lines.join("\n");
+    const location=response.headers.get("Location");
+    if(location && /^\/bookings\/A[12]$/.test(location)){link.href=location;link.hidden=false;}
+  } catch {result.textContent="Соединение прервалось. Проверь, запущена ли касса.";}
+  finally {buttons.forEach(b=>b.disabled=false);}
+}
+form.onsubmit=e=>{e.preventDefault();send("/bookings",{method:"POST",headers:{"Content-Type":"application/json"},body:document.querySelector("#body").value});};
+document.querySelector("#reset").onclick=()=>send("/hall/reset",{method:"POST"});
+link.onclick=e=>{e.preventDefault();send(link.getAttribute("href"),{method:"GET"});};
+</script></html>

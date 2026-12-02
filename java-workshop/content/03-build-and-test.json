@@ -1,0 +1,768 @@
+{
+  "id": "build-and-test",
+  "title": "Сборка, тесты и отладка Java",
+  "description": "Собери исполняемый JAR, напиши JUnit-тесты и проверь, какие ошибки они ловят. Заверши исправление локальным Git-коммитом.",
+  "roadmap": "Important Skills to Learn · How to Code / Tools · Git",
+  "lessons": [
+    {
+      "id": "build-maven-layout",
+      "topic": "Из исходников в приложение",
+      "title": "Структура Maven-проекта и координаты зависимости",
+      "minutes": 22,
+      "kind": "choice",
+      "lead": "В архиве лежат две программы на Java. Касса считает цену заказа, а тесты задают ей примеры и сравнивают результат с ожидаемым. В Maven у каждой из них своё место и свои зависимости.",
+      "theory": [
+        {
+          "title": "Найди три файла",
+          "text": "Распакуй проект. Открой помеченные ниже файлы и найди полное имя класса, который запускается через main. Корень пакета ticketflow повторяется внутри двух разных деревьев. Maven компилирует код приложения в target/classes, а код проверок — в target/test-classes.",
+          "code": "pom.xml\nsrc/main/java/ticketflow/Main.java\nsrc/main/java/ticketflow/TicketPricing.java\nsrc/test/java/ticketflow/TicketPricingTest.java",
+          "diagram": [
+            "src/main/java",
+            "Компилятор Java 21",
+            "target/classes",
+            "JAR кассы"
+          ]
+        },
+        {
+          "title": "Как Maven находит JUnit",
+          "text": "Координаты зависимости — группа, имя артефакта и версия. В pom.xml свойство junit.version имеет значение 5.11.4. Область test делает JUnit доступным при компиляции и запуске тестов. Обрати внимание на imports в TicketPricingTest.java и сравни их с импортами TicketPricing.java.",
+          "code": "<dependency>\n  <groupId>org.junit.jupiter</groupId>\n  <artifactId>junit-jupiter</artifactId>\n  <version>${junit.version}</version>\n  <scope>test</scope>\n</dependency>"
+        },
+        {
+          "title": "Отдели свой артефакт от зависимости",
+          "text": "У самого приложения координаты dev.ticketflow:ticketflow-build-lab:1.0.0. В pom.xml найди тег finalName или его отсутствие. В этом проекте Maven следует обычному соглашению имени JAR из artifactId и version. Для запуска собранной кассы требуется только Java 21 и JAR приложения, поскольку весь её рабочий код использует стандартную библиотеку."
+        }
+      ],
+      "task": "Коллега поместил TicketPricingTest.java в src/main/java/ticketflow и получил при сборке «package org.junit.jupiter.api does not exist». В pom.xml уже указаны правильные координаты JUnit с scope test. Как восстановить исходное устройство проекта?",
+      "hints": [
+        "Уточни, какой каталог компилируется при compile и где ожидается @Test."
+      ],
+      "options": [
+        "Добавить JUnit в compile-зависимости и оставить тест вместе с приложением",
+        "Переместить TicketPricingTest.java в src/test/java/ticketflow, сохранив scope test",
+        "Переименовать пакет ticketflow в org.junit.jupiter, чтобы компилятор сам нашёл библиотеку"
+      ],
+      "answer": 1,
+      "feedback": [
+        "Это скроет первое сообщение об ошибке, но поместит проверочный класс в основной JAR. Стандартный поиск тестов работает по каталогу скомпилированных тестов.",
+        "Да. Бизнес-класс компилируется самостоятельно, а при тестовой компиляции Maven добавит JUnit в classpath.",
+        "Имя пакета учебного класса не загружает зависимости и не добавляет JUnit в classpath основной компиляции."
+      ],
+      "explanation": "Проверь объяснение по артефактам. После успешной сборки найди TicketPricing.class в target/classes и TicketPricingTest.class в target/test-classes. В учебной копии верни правильные пути перед следующим уроком.",
+      "reading": {
+        "book": "Apache Maven Project Documentation",
+        "author": "Apache Maven Project",
+        "chapter": "Introduction to the Dependency Mechanism · Dependency Scope",
+        "url": "https://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html",
+        "takeaway": "Область зависимости определяет, на каких этапах и в каких classpath Maven её предоставит. Размещая библиотеку тестирования в области test, можно исполнять проверки отдельно от поставляемого приложения."
+      },
+      "attachment": {
+        "url": "/assets/ticketflow-build-lab.zip",
+        "label": "Скачать Maven-проект TicketFlow"
+      }
+    },
+    {
+      "id": "build-maven-lifecycle",
+      "topic": "Из исходников в приложение",
+      "title": "Что происходит на фазах compile, test, package и verify",
+      "minutes": 23,
+      "kind": "choice",
+      "lead": "Сравним два результата: скомпилированный метод и приложение, которое прошло проверки. Они появляются в разные моменты одной сборки.",
+      "theory": [
+        {
+          "title": "Пройди путь по этапам",
+          "text": "В распакованном архиве выполни команды по одной. На Windows используй .\\mvnw.cmd. После первой команды найди target/classes. После второй открой target/surefire-reports/ticketflow.TicketPricingTest.txt. После третьей найди JAR. Переход на выбранную фазу запускает все предшествующие фазы этого жизненного цикла.",
+          "code": "./mvnw clean compile\n./mvnw test\n./mvnw package\n./mvnw verify",
+          "diagram": [
+            "compile",
+            "test",
+            "package",
+            "verify"
+          ]
+        },
+        {
+          "title": "Кто выполняет работу",
+          "text": "Фаза — место в последовательности сборки. Цель плагина — конкретное действие. Для этого JAR Compiler компилирует классы, Surefire запускает модульные тесты, а JAR Plugin упаковывает результат. verify позволяет привязать дополнительные проверки после упаковки. В учебном POM отдельной проверки на этой фазе нет. clean относится к отдельному жизненному циклу и удаляет старый target."
+        },
+        {
+          "title": "Прочитай результат",
+          "text": "Открой текстовый отчёт Surefire. Пять строк параметров для одного метода и ещё два тестовых метода дают семь запусков. В XML рядом видна запись testcase для каждого. Сравни время создания отчёта с последним прогоном, особенно если перед сборкой не было clean.",
+          "code": "Tests run: 7, Failures: 0, Errors: 0, Skipped: 0"
+        }
+      ],
+      "task": "В новой папке выполнили ./mvnw clean verify. Компиляция успешна. Surefire сообщил об одном несовпадении ожидаемой суммы с фактической и завершил фазу ошибкой. Где искать свидетельство дефекта и что произойдёт с упаковкой?",
+      "hints": [
+        "Вспомни порядок фаз и что удалил clean."
+      ],
+      "options": [
+        "В манифесте нового JAR, поскольку verify проверяет уже упакованный файл",
+        "Только в .m2, поскольку все ошибки Maven сохраняет рядом с зависимостями",
+        "В target/surefire-reports. До package этот запуск не дойдёт, нового JAR не будет"
+      ],
+      "answer": 2,
+      "feedback": [
+        "Для этой ошибки сборка остановилась на test. На чистом старте JAR не успел появиться.",
+        "Локальный репозиторий .m2 хранит артефакты и плагины. По конкретной проверке нужен отчёт Surefire данного проекта.",
+        "Да. Тестовые классы успели выполниться и оставить отчёт. Ошибка остановила стандартный жизненный цикл до упаковки."
+      ],
+      "explanation": "Если открыть старую папку без clean, там может оставаться JAR от вчерашнего прогона. Для вывода о состоянии текущей версии сопоставь код возврата, отчёт и артефакты одной чистой сборки.",
+      "reading": {
+        "book": "Apache Maven Project Documentation",
+        "author": "Apache Maven Project",
+        "chapter": "Introduction to the Build Lifecycle",
+        "url": "https://maven.apache.org/guides/introduction/introduction-to-the-lifecycle.html",
+        "takeaway": "Для вызванной фазы Maven последовательно выполняет ранние фазы того же жизненного цикла. По последней успешной фазе можно установить, какие результаты текущий прогон успел произвести."
+      }
+    },
+    {
+      "id": "build-maven-wrapper",
+      "topic": "Из исходников в приложение",
+      "title": "Maven Wrapper и запуск JAR из чистого каталога",
+      "minutes": 24,
+      "kind": "choice",
+      "lead": "У разработчика установлен Maven другой версии, а коллега начинает на новом компьютере с JDK 21. Передадим обоим одинаковый проект и проверим результат вне IDE.",
+      "theory": [
+        {
+          "title": "Открой файл версий",
+          "text": "Скачай ZIP и распакуй в пустую папку. Вместе с pom.xml лежат mvnw, mvnw.cmd и .mvn/wrapper. distributionUrl задаёт Maven 3.9.9, distributionSha256Sum проверяет его файлы при первой загрузке. Команда версии покажет также реальную Java: для лабораторной выбери JDK 21. Первый запуск требует доступа к Maven Central.",
+          "code": "./mvnw -version\n./mvnw clean verify\njava -jar target/ticketflow-build-lab-1.0.0.jar 101 5",
+          "diagram": [
+            "Wrapper",
+            "Maven 3.9.9",
+            "JUnit и сборка",
+            "java -jar"
+          ]
+        },
+        {
+          "title": "Докажи, что запускается JAR",
+          "text": "В PowerShell используй .\\mvnw.cmd clean verify и ту же команду java -jar. За пять билетов по 101 рублю ожидается «Итого: 454 руб.». Внутри JAR файл META-INF/MANIFEST.MF содержит Main-Class: ticketflow.Main. В проекте это значение задаёт конфигурация maven-jar-plugin. Список элементов архива выведет команда jar tf.",
+          "code": "jar tf target/ticketflow-build-lab-1.0.0.jar"
+        },
+        {
+          "title": "Проверь перенос",
+          "text": "Скопируй только JAR в другую пустую папку, запусти его оттуда и сравни результат для 200 4 и 200 6. Ожидаются 800 и 1080 рублей. Такой эксперимент отделяет данные сборки от требований приложения при запуске. Зафиксируй фактические версии Java и Maven из первого шага."
+        }
+      ],
+      "task": "На машине сборки Wrapper подтвердил Maven 3.9.9 и Java 21, семь проверок прошли. На другом компьютере тот же JAR остановился с UnsupportedClassVersionError: class file version 65.0, runtime recognizes up to 61.0. Как проверить и исправить именно эту причину?",
+      "hints": [
+        "65 — версия class-файла Java 21, 61 соответствует Java 17. Команды ./mvnw и java запускают разные программы."
+      ],
+      "options": [
+        "Проверить java -version на втором компьютере, выбрать там Java 21 и повторить запуск исходного JAR",
+        "Скопировать target/surefire-reports рядом с JAR и повторить запуск",
+        "Перейти на системный Maven другой версии и не менять Java на втором компьютере"
+      ],
+      "answer": 0,
+      "feedback": [
+        "Да. Выбранная java обслуживает запуск JAR. Убедись, что команда действительно указывает на Java 21.",
+        "Отчёт тестирования не влияет на способность JVM читать формат class-файлов.",
+        "Команда java -jar использует среду выполнения Java. Изменение версии Maven на машине запуска ничего не изменит в этом JAR или JVM."
+      ],
+      "explanation": "Wrapper фиксирует Maven. Параметр maven.compiler.release=21 задаёт целевую версию Java. При поставке приложения независимо проверь версию JVM, которой пользователь фактически запускает JAR.",
+      "reading": {
+        "book": "Apache Maven Project Documentation",
+        "author": "Apache Maven Project",
+        "chapter": "Apache Maven Wrapper · Usage",
+        "url": "https://maven.apache.org/tools/wrapper/",
+        "takeaway": "Скрипты Wrapper позволяют хранить выбор версии Maven рядом с исходниками. Для воспроизведения сборки также важны JDK, версии плагинов, исходный код и зависимости, перечисленные в POM."
+      },
+      "attachment": {
+        "url": "/assets/ticketflow-build-lab.zip",
+        "label": "Скачать Maven-проект TicketFlow"
+      }
+    },
+    {
+      "id": "junit-aaa-price",
+      "title": "Arrange, Act, Assert на примере цены билета",
+      "topic": "Проверки бизнес-правил",
+      "minutes": 24,
+      "lead": "Билет стоит 120 копеек, а за весь заказ касса берёт ещё 30. Запишем ожидание покупателя так, чтобы проверка заметила лишнее списание.",
+      "theory": [
+        {
+          "title": "Сначала посчитай чек",
+          "text": "Для двух билетов по 120 и сбора 30 в чеке должно быть 270 копеек. Это число можно получить на бумаге. Если тест берёт ожидаемую цену из того же метода, который проверяет, ошибка совпадёт с самой собой."
+        },
+        {
+          "title": "Три действия теста",
+          "text": "Arrange подготавливает условия. Act запускает одно интересующее действие. Assert сверяет наблюдение с заранее известным ответом. JUnit находит методы с @Test и выполняет их. У assertEquals сначала пишут ожидаемое, затем фактическое значение.",
+          "code": "@Test\nvoid addsOneGuest() {\n    var names = new ArrayList<String>(); // Arrange\n    names.add(\"Аня\");                    // Act\n    assertEquals(1, names.size());       // Assert\n}",
+          "diagram": [
+            "Подготовить данные",
+            "Вызвать метод",
+            "Сверить результат"
+          ]
+        },
+        {
+          "title": "Что значит зелёный тест",
+          "text": "Один билет может скрыть ошибку в сборе. Умножение сбора на количество даст тот же ответ при количестве 1. Выбери вход, на котором две разные формулы расходятся. Тренажёр прогонит твой тест сначала на правильной кассе, затем на версиях с изменённым правилом."
+        }
+      ],
+      "task": "Напиши тесты к TicketOffice.total(price, count, fee). Цена и сбор задаются целыми копейками, count не меньше 1. Сервисный сбор взимают один раз за заказ и сохраняют даже при бесплатных билетах. Используй как минимум один заказ с несколькими платными билетами и один с бесплатным билетом и ненулевым сбором. Проверяй итоговое число напрямую.",
+      "hints": [
+        "Подбери такие числа, чтобы цена нескольких билетов и сбор легко считались в уме.",
+        "Для двух билетов по 120 и сбора 30 ожидается 270. Второй пример должен включать бесплатный билет.",
+        "Проверь, что у каждого метода есть @Test, а assertEquals сравнивает ожидаемое значение с результатом вызова."
+      ],
+      "reading": {
+        "book": "JUnit 5 User Guide 5.11.4",
+        "author": "Команда JUnit",
+        "chapter": "§ 2.5. Assertions",
+        "url": "https://docs.junit.org/5.11.4/user-guide/index.html#writing-tests-assertions",
+        "takeaway": "Утверждение связывает наблюдение с ожидаемым результатом. Явное ожидаемое значение помогает прочитать договор задачи и увидеть расхождение в отчёте."
+      },
+      "kind": "junit",
+      "subject": "public class TicketOffice {\n    public long total(int price, int count, int fee) {\n        return (long) price * count + fee;\n    }\n}",
+      "starter": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nclass TicketOfficeTest {\n    @Test\n    void singleTicket() {\n        TicketOffice office = new TicketOffice();\n        long actual = office.total(100, 1, 0);\n        assertEquals(100L, actual);\n    }\n\n    // Добавь два случая, в которых ошибки в сборе заметны.\n}",
+      "solution": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nclass TicketOfficeTest {\n    @Test void chargesOneFeePerOrder() {\n        TicketOffice office = new TicketOffice();\n        long total = office.total(120, 2, 30);\n        assertEquals(270L, total);\n    }\n\n    @Test void retainsFeeForFreeTickets() {\n        TicketOffice office = new TicketOffice();\n        long total = office.total(0, 1, 25);\n        assertEquals(25L, total);\n    }\n}",
+      "mutants": [
+        {
+          "name": "Сбор для группы",
+          "source": "public class TicketOffice {\n    public long total(int price, int count, int fee) {\n        return ((long) price + fee) * count;\n    }\n}",
+          "feedback": "Проверь заказ из нескольких билетов с ненулевым сбором. При сборе за каждый билет общая сумма изменится."
+        },
+        {
+          "name": "Бесплатное мероприятие",
+          "source": "public class TicketOffice {\n    public long total(int price, int count, int fee) {\n        return price == 0 ? 0L : (long) price * count + fee;\n    }\n}",
+          "feedback": "Добавь бесплатный билет с ненулевым сервисным сбором. Цена билета и плата за оформление здесь независимы."
+        }
+      ]
+    },
+    {
+      "id": "junit-seat-parameters",
+      "title": "Параметризованный тест для пустого зала и последнего места",
+      "topic": "Проверки бизнес-правил",
+      "minutes": 26,
+      "lead": "Соседние числа 0, 1 и 2 по-разному влияют на судьбу последнего кресла. Сделаем маленькую таблицу, которую JUnit прочитает построчно.",
+      "theory": [
+        {
+          "title": "Одна формула, разные границы",
+          "text": "При одном свободном месте запрос на одно проходит, запрос на два отклоняется. При пустом зале не проходит ни одна положительная заявка. Нулевой размер группы недопустим даже тогда, когда зал пуст. Это три разных причины и три разных входа."
+        },
+        {
+          "title": "Строка таблицы становится запуском",
+          "text": "@ParameterizedTest отмечает метод с параметрами. @CsvSource хранит строки данных. Jupiter преобразует их в типы параметров и запускает метод для каждой строки. Поэтому при ошибке видно, какой набор не совпал. В тренировочной среде есть модуль junit-jupiter-params.",
+          "code": "@ParameterizedTest\n@CsvSource({\"2, 3, 5\", \"0, 4, 4\"})\nvoid sums(int left, int right, int expected) {\n    assertEquals(expected, left + right);\n}",
+          "diagram": [
+            "Строка CSV",
+            "Параметры метода",
+            "Один независимый запуск"
+          ]
+        },
+        {
+          "title": "Проверь чувствительность таблицы",
+          "text": "Сравнение «меньше» вместо «меньше или равно» сломается ровно на границе. Лишнее свободное место обнаружится запросом на единицу выше вместимости. Выбирай отдельную строку для каждого различия, которое должен заметить тест."
+        }
+      ],
+      "task": "Дополни параметризованный тест для canHold(free, requested). При free от 0 и выше бронь разрешена, когда requested положителен и не превышает free. Покрой пустой зал, последнее свободное кресло, нулевой запрос и запрос на одно место сверх остатка. Сохрани @ParameterizedTest и таблицу @CsvSource в решении.",
+      "hints": [
+        "Порядок столбцов в каждой строке — free, requested, expected.",
+        "Поставь рядом проверки для 1 места и запроса на 1 либо на 2. Ожидания у них разные.",
+        "Добавь случай с requested равным 0 в зале, где есть свободные места."
+      ],
+      "reading": {
+        "book": "JUnit 5 User Guide 5.11.4",
+        "author": "Команда JUnit",
+        "chapter": "§ 2.17. Parameterized Tests · @CsvSource",
+        "url": "https://docs.junit.org/5.11.4/user-guide/index.html#writing-tests-parameterized-tests-sources-CsvSource",
+        "takeaway": "JUnit выполняет один метод с несколькими наборами аргументов. CSV подходит для компактного представления граничных примеров и ожидаемых результатов."
+      },
+      "kind": "junit",
+      "subject": "public class TicketOffice {\n    public boolean canHold(int free, int requested) {\n        return requested > 0 && requested <= free;\n    }\n}",
+      "starter": "import org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nclass TicketOfficeTest {\n    @ParameterizedTest\n    @CsvSource({\"4, 2, true\"})\n    void respectsCapacity(int free, int requested, boolean expected) {\n        assertEquals(expected, new TicketOffice().canHold(free, requested));\n    }\n}",
+      "solution": "import org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nclass TicketOfficeTest {\n    @ParameterizedTest\n    @CsvSource({\"0, 1, false\", \"1, 1, true\", \"2, 0, false\", \"1, 2, false\", \"4, 2, true\"})\n    void respectsCapacity(int free, int requested, boolean expected) {\n        assertEquals(expected, new TicketOffice().canHold(free, requested));\n    }\n}",
+      "mutants": [
+        {
+          "name": "Нулевой запрос",
+          "source": "public class TicketOffice {\n    public boolean canHold(int free, int requested) {\n        return requested >= 0 && requested <= free;\n    }\n}",
+          "feedback": "Нужна строка, которая отличает разрешение нулевого запроса от правильного отказа."
+        },
+        {
+          "name": "Последнее кресло",
+          "source": "public class TicketOffice {\n    public boolean canHold(int free, int requested) {\n        return requested > 0 && requested < free;\n    }\n}",
+          "feedback": "Проверь группу, размер которой точно равен числу свободных мест."
+        },
+        {
+          "name": "Лишнее кресло",
+          "source": "public class TicketOffice {\n    public boolean canHold(int free, int requested) {\n        return requested > 0 && requested <= free + 1;\n    }\n}",
+          "feedback": "Проверь превышение на одно место. В сломанной версии такой запрос принят."
+        }
+      ]
+    },
+    {
+      "id": "junit-exception-contract",
+      "title": "Исключение как часть контракта метода",
+      "topic": "Проверки бизнес-правил",
+      "minutes": 27,
+      "lead": "Покупатель запросил больше билетов, чем осталось. Сразу две вещи входят в обещание кассы — понятный отказ и сохранность свободных мест.",
+      "theory": [
+        {
+          "title": "Два разных отказа",
+          "text": "Метод hold работает с положительным размером группы. Запросить ноль мест означает передать недопустимый аргумент. Попросить два места в зале с одним свободным означает столкнуться с текущим состоянием кассы. Клиенты могут по-разному обработать эти две ошибки."
+        },
+        {
+          "title": "Кто выполняет опасную операцию",
+          "text": "Передай действие в assertThrows внутри лямбды. JUnit сам вызовет его, перехватит исключение и сверит тип. Если тип должен совпасть точно, существует assertThrowsExactly. Действия по подготовке выполняй до лямбды, чтобы ошибка конструктора не превратилась в мнимый успех проверки метода.",
+          "code": "assertThrows(IllegalArgumentException.class, () -> Integer.parseInt(\"зал\"));",
+          "diagram": [
+            "Подготовить кассу",
+            "Вызвать hold внутри assertThrows",
+            "Проверить остаток"
+          ]
+        },
+        {
+          "title": "Проверка побочного эффекта",
+          "text": "Даже правильный тип ошибки может скрыть испорченные данные. После ожидаемого отказа обратись к тому же объекту и проверь freeSeats(). Новый экземпляр кассы сообщил бы только о собственном начальном состоянии."
+        }
+      ],
+      "task": "Проверь hold(count). Для неположительного count ожидается IllegalArgumentException. Если положительный count превышает остаток, ожидается IllegalStateException и прежнее число свободных кресел. При точном совпадении бронь проходит, остаток становится нулём. Текст сообщения не входит в договор.",
+      "hints": [
+        "Создавай отдельную TicketOffice для каждого независимого сценария.",
+        "Для отказа попробуй hold(3) при двух свободных местах. После assertThrows проверь freeSeats() у этого же объекта.",
+        "Успешное занятие последнего места можно проверить обычным вызовом и assertEquals(0, office.freeSeats())."
+      ],
+      "reading": {
+        "book": "JUnit 5 User Guide 5.11.4",
+        "author": "Команда JUnit",
+        "chapter": "§ 2.7.3. Asserting Expected Exceptions",
+        "url": "https://docs.junit.org/5.11.4/user-guide/index.html#writing-tests-assertions-exception",
+        "takeaway": "Лямбда в assertThrows ограничивает участок, который должен завершиться исключением. Дальше можно отдельно проверить состояние объекта и другие свойства обещанного поведения."
+      },
+      "kind": "junit",
+      "subject": "public class TicketOffice {\n    private int free;\n    public TicketOffice(int free) { this.free = free; }\n    public int freeSeats() { return free; }\n\n    public void hold(int count) {\n        if (count < 1) throw new IllegalArgumentException(\"Количество\");\n        if (count > free) throw new IllegalStateException(\"Нет мест\");\n        free -= count;\n    }\n}",
+      "starter": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass TicketOfficeTest {\n    @Test void holdsASeat() {\n        TicketOffice office = new TicketOffice(2);\n        office.hold(1);\n        assertEquals(1, office.freeSeats());\n    }\n\n    // Проверь виды ошибок, состояние после отказа и точное заполнение зала.\n}",
+      "solution": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass TicketOfficeTest {\n    @Test void rejectsZero() {\n        TicketOffice office = new TicketOffice(4);\n        assertThrows(IllegalArgumentException.class, () -> office.hold(0));\n        assertEquals(4, office.freeSeats());\n    }\n    @Test void preservesSeatsOnRefusal() {\n        TicketOffice office = new TicketOffice(2);\n        assertThrows(IllegalStateException.class, () -> office.hold(3));\n        assertEquals(2, office.freeSeats());\n    }\n    @Test void acceptsExactFit() {\n        TicketOffice office = new TicketOffice(1);\n        office.hold(1);\n        assertEquals(0, office.freeSeats());\n    }\n}",
+      "mutants": [
+        {
+          "name": "Неверный тип ошибки",
+          "source": "public class TicketOffice {\n    private int free;\n    public TicketOffice(int free) { this.free = free; }\n    public int freeSeats() { return free; }\n\n    public void hold(int count) {\n        if (count < 1) throw new IllegalStateException(\"Количество\");\n        if (count > free) throw new IllegalStateException(\"Нет мест\");\n        free -= count;\n    }\n}",
+          "feedback": "Различай недопустимый ввод и нехватку мест. Проверки общего RuntimeException здесь мало."
+        },
+        {
+          "name": "Остаток после отказа",
+          "source": "public class TicketOffice {\n    private int free;\n    public TicketOffice(int free) { this.free = free; }\n    public int freeSeats() { return free; }\n\n    public void hold(int count) {\n        if (count < 1) throw new IllegalArgumentException(\"Количество\");\n        if (count > free) { free = 0; throw new IllegalStateException(\"Нет мест\"); }\n        free -= count;\n    }\n}",
+          "feedback": "После ожидаемого исключения сверь freeSeats у того же экземпляра."
+        },
+        {
+          "name": "Бронь последнего места",
+          "source": "public class TicketOffice {\n    private int free;\n    public TicketOffice(int free) { this.free = free; }\n    public int freeSeats() { return free; }\n\n    public void hold(int count) {\n        if (count < 1) throw new IllegalArgumentException(\"Количество\");\n        if (count >= free) throw new IllegalStateException(\"Нет мест\");\n        free -= count;\n    }\n}",
+          "feedback": "При точном совпадении бронь должна пройти. Нужен также положительный сценарий."
+        }
+      ]
+    },
+    {
+      "id": "junit-booking-clock",
+      "title": "Тест с управляемыми часами для истекающей брони",
+      "topic": "Проверки бизнес-правил",
+      "minutes": 28,
+      "lead": "Бронь действует до полудня. На какой стороне границы окажется ровно 12:00:00? Разберём это за один запуск без ожидания по таймеру.",
+      "theory": [
+        {
+          "title": "Сначала договор о границе",
+          "text": "Если срок брони задан моментом T, активность определяется как now < T. За одну миллисекунду до срока место занято, в сам момент T срок уже вышел. Instant хранит момент с точностью до наносекунд. Ждать наступления реального полудня для этой проверки неудобно."
+        },
+        {
+          "title": "Часы как зависимость",
+          "text": "Касса получает java.time.Clock в конструкторе. В приложении это могут быть системные часы. В тесте Clock.fixed всегда показывает заданный Instant. ZoneOffset.UTC определяет временную зону часов, а сравнение двух Instant идёт по общей временной шкале.",
+          "code": "Instant morning = Instant.parse(\"2030-07-01T08:00:00Z\");\nClock clock = Clock.fixed(morning, ZoneOffset.UTC);\nassertEquals(morning, clock.instant());",
+          "diagram": [
+            "Выбрали момент",
+            "Создали Clock.fixed",
+            "Передали кассе",
+            "Сверили ответ"
+          ]
+        },
+        {
+          "title": "Секунды и миллисекунды",
+          "text": "Если обрезать оба момента до целых секунд, два разных события могут стать одинаковыми. Для проверки выбери срок в начале секунды или внутри неё, а один из примеров размести в той же секунде чуть раньше срока. Каждый тест создаёт свои фиксированные часы."
+        }
+      ],
+      "task": "Проверь TicketOffice.activeUntil(deadline). Бронь активна строго до deadline и истекает точно в этот момент. Напиши тест для момента до срока, в срок и после срока. Включи пример внутри одной секунды с расхождением в миллисекунды. Передавай Clock.fixed, все три сценария выполняются сразу.",
+      "hints": [
+        "Выбери срок, например 12:00:00.500Z. Тогда 12:00:00.499Z ещё до границы, и обе метки в одной секунде.",
+        "Для равенства передай один и тот же Instant в Clock.fixed и activeUntil.",
+        "Используй deadline.minusMillis(1) и plusMillis(1) для соседних моментов."
+      ],
+      "reading": {
+        "book": "Java SE 21 API",
+        "author": "Oracle",
+        "chapter": "Clock · fixed",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Clock.html#fixed(java.time.Instant,java.time.ZoneId)",
+        "takeaway": "Если получать текущее время через переданный Clock, тест может заморозить его в выбранной точке. Повторный запуск тогда воспроизводит ту же границу независимо от времени на машине."
+      },
+      "kind": "junit",
+      "subject": "import java.time.Clock;\nimport java.time.Instant;\n\npublic class TicketOffice {\n    private final Clock clock;\n    public TicketOffice(Clock clock) { this.clock = clock; }\n\n    public boolean activeUntil(Instant deadline) {\n        Instant now = clock.instant();\n        return now.isBefore(deadline);\n    }\n}",
+      "starter": "import java.time.*;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass TicketOfficeTest {\n    @Test void activeOneDayBefore() {\n        Instant now = Instant.parse(\"2030-07-01T12:00:00Z\");\n        TicketOffice office = new TicketOffice(Clock.fixed(now, ZoneOffset.UTC));\n        assertTrue(office.activeUntil(now.plusSeconds(86400)));\n    }\n\n    // Проверь сам срок и два соседних момента с точностью до миллисекунды.\n}",
+      "solution": "import java.time.*;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass TicketOfficeTest {\n    private final Instant deadline = Instant.parse(\"2030-07-01T12:00:00.500Z\");\n\n    private boolean activeAt(Instant now) {\n        Clock clock = Clock.fixed(now, ZoneOffset.UTC);\n        return new TicketOffice(clock).activeUntil(deadline);\n    }\n\n    @Test void justBefore() { assertTrue(activeAt(deadline.minusMillis(1))); }\n    @Test void exactExpiry() { assertFalse(activeAt(deadline)); }\n    @Test void justAfter() { assertFalse(activeAt(deadline.plusMillis(1))); }\n}",
+      "mutants": [
+        {
+          "name": "Ровно в момент окончания",
+          "source": "import java.time.Clock;\nimport java.time.Instant;\n\npublic class TicketOffice {\n    private final Clock clock;\n    public TicketOffice(Clock clock) { this.clock = clock; }\n\n    public boolean activeUntil(Instant deadline) {\n        Instant now = clock.instant();\n        return !now.isAfter(deadline);\n    }\n}",
+          "feedback": "Нужен пример с одинаковыми now и deadline. На этой границе ответ уже false."
+        },
+        {
+          "name": "Потерянные миллисекунды",
+          "source": "import java.time.Clock;\nimport java.time.Instant;\n\npublic class TicketOffice {\n    private final Clock clock;\n    public TicketOffice(Clock clock) { this.clock = clock; }\n\n    public boolean activeUntil(Instant deadline) {\n        Instant now = clock.instant();\n        return now.getEpochSecond() < deadline.getEpochSecond();\n    }\n}",
+          "feedback": "Проверь два разных момента внутри одной секунды. Более ранний из них должен остаться активным."
+        },
+        {
+          "name": "Повторное открытие после срока",
+          "source": "import java.time.Clock;\nimport java.time.Instant;\n\npublic class TicketOffice {\n    private final Clock clock;\n    public TicketOffice(Clock clock) { this.clock = clock; }\n\n    public boolean activeUntil(Instant deadline) {\n        Instant now = clock.instant();\n        return !now.equals(deadline);\n    }\n}",
+          "feedback": "Добавь проверку после срока. У этой версии бронь ошибочно снова активна."
+        }
+      ]
+    },
+    {
+      "id": "test-seam-pricing",
+      "title": "Отделяем расчёт цены от внешней кассы",
+      "topic": "Точки подмены",
+      "minutes": 20,
+      "lead": "Цена зависит от условий продажи и от каталога за сетью. Выберем место, где их можно проверить порознь.",
+      "theory": [
+        {
+          "title": "Два вопроса кассы",
+          "text": "Каталог отвечает, сколько стоит билет сейчас. Правило акции отвечает, сколько заплатит группа по известной цене. Сетевой тайм-аут, доступность каталога и ошибка округления у формулы имеют разные причины. Отделение получения цены помогает исследовать их независимо.",
+          "diagram": [
+            "Каталог цен",
+            "Полученное число",
+            "Правило скидки",
+            "Итог"
+          ]
+        },
+        {
+          "title": "Передай зависимость на вход",
+          "text": "Приложение может получить реализацию каталога через конструктор. Маленький метод расчёта принимает только числа. Теперь для расчёта известной цены хватает обычного вызова без HTTP и базы данных.",
+          "code": "interface Catalog { int unitPrice(String event); }\n\nstatic int groupTotal(int price, int count) {\n    int percent = count >= 3 ? 90 : 100;\n    return price * count * percent / 100;\n}"
+        },
+        {
+          "title": "Где проверить соединение частей",
+          "text": "Второй уровень проверки вызывает кассу с маленькой подставной реализацией Catalog и смотрит, как найденная цена попала в расчёт. Отдельная интеграционная проверка нужна настоящему HTTP-клиенту — она проверяет путь, формат ответа и обработку сетевого сбоя."
+        }
+      ],
+      "task": "При одинаковых входных данных цена иногда отличается на копейку. Каждая проверка сейчас ходит в настоящий внешний каталог, поэтому ошибка воспроизводится не всегда. Какой первый шаг даст проверяемую границу ответственности?",
+      "hints": [
+        "Входные данные для правила скидки должны быть известны до обращения к кассе в тесте.",
+        "Какая часть работы останется одинаковой, если HTTP-каталог заменить локальным справочником?"
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Команда Spring Framework",
+        "chapter": "Dependency Injection · Constructor-based Dependency Injection",
+        "url": "https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html",
+        "takeaway": "Когда объект получает зависимости через конструктор, выбор конкретной реализации переносится к месту сборки приложения. Тест может передать предсказуемого поставщика данных и отдельно проверить расчёт."
+      },
+      "kind": "choice",
+      "options": [
+        "Увеличить тайм-аут каталога и повторять тест до получения ожидаемой суммы",
+        "Вынести формулу в метод с числовыми параметрами, передать каталог кассе через интерфейс и проверить округление на фиксированной цене",
+        "Скопировать формулу в тест и сравнивать результаты двух одинаковых выражений",
+        "Заменить утверждение о цене на проверку успешного HTTP-статуса"
+      ],
+      "answer": 1,
+      "feedback": [
+        "Долгое ожидание может уменьшить число сетевых сбоев, но не делает цену и округление воспроизводимыми.",
+        "Верно. Можно независимо проверить формулу на известных числах и один раз проверить связь с каталогом.",
+        "Одинаковая ошибка легко перейдёт в оба вычисления. Нужен заранее обоснованный ожидаемый результат.",
+        "У сервиса может быть статус 200 и неверная сумма. Такая проверка потеряет исходный дефект."
+      ],
+      "explanation": "Возьми цену и численность группы из конкретного ошибочного заказа. Запиши ожидаемую сумму после округления и проверь формулу напрямую. Отдельным тестом с подставным каталогом проверь, что касса передаёт формуле полученные данные."
+    },
+    {
+      "id": "junit-payment-double",
+      "title": "Fake, stub и mock на примере платёжного клиента",
+      "topic": "Точки подмены",
+      "minutes": 30,
+      "lead": "Проверим, что касса передаёт платёж ровно один раз и уважает отказ банка. Все ответы учебного банка задаёт сам тест.",
+      "theory": [
+        {
+          "title": "Ответ по сценарию",
+          "text": "Stub возвращает заранее заданный ответ. Когда платёжный клиент в тесте всегда отвечает false, можно проверить реакцию кассы на отказ. У простой лямбды для такого сценария достаточно одного метода.",
+          "code": "TicketOffice.PaymentClient declines = (orderId, cents) -> false;"
+        },
+        {
+          "title": "Рабочая замена и ожидание вызова",
+          "text": "Fake содержит упрощённую работающую реализацию, например журнал платёжных статусов в памяти. Mock проверяет ожидания о взаимодействии, например ровно один вызов на заказ. Spy записывает факты вызовов для последующей сверки. Один маленький объект в тесте может и вернуть ответ, и запомнить, сколько раз к нему обращались.",
+          "diagram": [
+            "Касса",
+            "Подставной платёжный клиент",
+            "Ответ или запись вызова",
+            "Утверждение JUnit"
+          ]
+        },
+        {
+          "title": "Как посчитать вызовы без библиотеки",
+          "text": "Ниже счётчик обёрнут в одноэлементный массив. Лямбда меняет число внутри массива. Саму ссылку calls при этом не переназначают. Альтернатива — небольшой класс, который реализует PaymentClient и хранит счётчик в поле.",
+          "code": "int[] calls = {0};\nTicketOffice.PaymentClient accepts = (id, cents) -> {\n    calls[0]++;\n    return true;\n};"
+        }
+      ],
+      "task": "Проверь confirm(orderId, cents). При cents <= 0 касса возвращает false без обращения к клиенту. При положительной сумме она передаёт исходные orderId и cents ровно один раз и возвращает ответ клиента. Напиши тесты на отказ, повторный вызов и недопустимый платёж. Сетевые запросы и реальные платежи в задаче отсутствуют.",
+      "hints": [
+        "Клиент, который всегда отклоняет, поможет проверить возвращаемый ответ.",
+        "Добавь счётчик в платёжный клиент и проверь число обращений после положительного заказа. Сверь ID и сумму внутри подстановки.",
+        "Для нулевой суммы можно передать клиент, в котором любой вызов приводит к fail(\"Лишний вызов\")."
+      ],
+      "reading": {
+        "book": "Mocks Aren’t Stubs",
+        "author": "Martin Fowler",
+        "chapter": "The Difference Is in How the Test Is Verified",
+        "url": "https://martinfowler.com/articles/mocksArentStubs.html",
+        "takeaway": "Проверка результата и проверка взаимодействий отвечают на разные вопросы. Подставной ответ помогает исследовать реакцию кассы, а наблюдение вызовов важно, когда повторная отправка сама по себе меняет поведение."
+      },
+      "kind": "junit",
+      "subject": "public class TicketOffice {\n    public interface PaymentClient {\n        boolean charge(String orderId, int cents);\n    }\n\n    private final PaymentClient payments;\n    public TicketOffice(PaymentClient payments) { this.payments = payments; }\n\n    public boolean confirm(String orderId, int cents) {\n        if (cents <= 0) return false;\n        return payments.charge(orderId, cents);\n    }\n}",
+      "starter": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass TicketOfficeTest {\n    @Test void acceptsApprovedPayment() {\n        TicketOffice office = new TicketOffice((id, cents) -> true);\n        assertTrue(office.confirm(\"A-1\", 150));\n    }\n\n    // Добавь подставных клиентов для отказа и для проверки числа вызовов.\n}",
+      "solution": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\nclass TicketOfficeTest {\n    @Test void respectsDecline() {\n        TicketOffice office = new TicketOffice((id, cents) -> false);\n        assertFalse(office.confirm(\"A-2\", 150));\n    }\n    @Test void sendsOnceWithOriginalArguments() {\n        int[] calls = {0};\n        TicketOffice office = new TicketOffice((id, cents) -> {\n            calls[0]++;\n            assertEquals(\"B-7\", id);\n            assertEquals(499, cents);\n            return true;\n        });\n        assertTrue(office.confirm(\"B-7\", 499));\n        assertEquals(1, calls[0]);\n    }\n    @Test void invalidAmountMakesNoCall() {\n        TicketOffice office = new TicketOffice((id, cents) -> {\n            throw new AssertionError(\"Лишний вызов\");\n        });\n        assertFalse(office.confirm(\"A-2\", 0));\n    }\n}",
+      "mutants": [
+        {
+          "name": "Отказ платёжного клиента",
+          "source": "public class TicketOffice {\n    public interface PaymentClient {\n        boolean charge(String orderId, int cents);\n    }\n\n    private final PaymentClient payments;\n    public TicketOffice(PaymentClient payments) { this.payments = payments; }\n\n    public boolean confirm(String orderId, int cents) {\n        if (cents <= 0) return false;\n        payments.charge(orderId, cents); return true;\n    }\n}",
+          "feedback": "Успешная подстановка не отличит эту ошибку. Проверь клиента, который отклоняет платёж."
+        },
+        {
+          "name": "Повторная отправка",
+          "source": "public class TicketOffice {\n    public interface PaymentClient {\n        boolean charge(String orderId, int cents);\n    }\n\n    private final PaymentClient payments;\n    public TicketOffice(PaymentClient payments) { this.payments = payments; }\n\n    public boolean confirm(String orderId, int cents) {\n        if (cents <= 0) return false;\n        payments.charge(orderId, cents); return payments.charge(orderId, cents);\n    }\n}",
+          "feedback": "Положительного результата недостаточно. Посчитай, сколько раз на положительную сумму вызвали charge."
+        },
+        {
+          "name": "Неположительная сумма",
+          "source": "public class TicketOffice {\n    public interface PaymentClient {\n        boolean charge(String orderId, int cents);\n    }\n\n    private final PaymentClient payments;\n    public TicketOffice(PaymentClient payments) { this.payments = payments; }\n\n    public boolean confirm(String orderId, int cents) {\n        if (cents <= 0) { payments.charge(orderId, cents); return false; }\n        return payments.charge(orderId, cents);\n    }\n}",
+          "feedback": "При нулевой сумме ответ остаётся false даже у сломанной версии. Проверь отсутствие внешнего вызова."
+        }
+      ]
+    },
+    {
+      "id": "test-postgres-container",
+      "title": "Что проверять на настоящем PostgreSQL с Testcontainers",
+      "topic": "Точки подмены",
+      "minutes": 24,
+      "lead": "Список Java может запретить повтор по своим правилам. Проверим, действительно ли то же ограничение установлено в базе при миграции.",
+      "theory": [
+        {
+          "title": "Возьми правило с границей базы",
+          "text": "Для одного мероприятия одно кресло может иметь не более одной действующей записи в таблице seat_hold. Упрощённая учебная схема использует UNIQUE(event_id, seat). Если проверять только HashSet в памяти, можно не заметить, что миграция создала в PostgreSQL уникальность лишь по seat.",
+          "code": "CREATE TABLE seat_hold (\n  event_id text NOT NULL,\n  seat integer NOT NULL,\n  UNIQUE (event_id, seat)\n);"
+        },
+        {
+          "title": "Запусти нужную СУБД",
+          "text": "В отдельном Maven-проекте тест с Testcontainers запускает PostgreSQL и получает JDBC-адрес, имя пользователя и пароль от контейнера. В тестовом окружении нужен доступный Docker-совместимый runtime и образ PostgreSQL. Применяй ту же миграцию, которую поставляет приложение. Пример ниже показывает действия после запуска контейнера в тестовой фикстуре.",
+          "code": "try (Connection db = DriverManager.getConnection(\n        pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())) {\n    db.setAutoCommit(true);\n    // Применить учебную миграцию. Вставить записи, проверить результат.\n}",
+          "diagram": [
+            "Контейнер PostgreSQL",
+            "Миграция приложения",
+            "Два события и одно кресло",
+            "Проверка данных и кода SQLSTATE"
+          ]
+        },
+        {
+          "title": "Выбери положительный и отрицательный примеры",
+          "text": "Пары (Jazz, 12) и (Folk, 12) должны сохраниться обе. Для второй записи (Jazz, 12) PostgreSQL вернёт SQLSTATE 23505, unique_violation. Автокоммит в этом небольшом сценарии позволяет после отказа выполнить отдельный SELECT и сверить сохранённые строки. В упражнении тренажёр проверяет твой выбор сценария, отдельный контейнер PostgreSQL не запускается."
+        }
+      ],
+      "task": "Команда проверяет миграцию перед выпуском. Какой сценарий различит рабочий составной ключ, ошибочный UNIQUE(seat) и случай, когда ограничение забыли создать?",
+      "hints": [
+        "Нужны два успешных действия для разных мероприятий и одно ожидаемое нарушение внутри одного мероприятия.",
+        "Выполни сценарий против настоящей схемы из миграции. Сохранённые строки покажут итог после неудачной вставки."
+      ],
+      "reading": {
+        "book": "Testcontainers for Java",
+        "author": "Проект Testcontainers",
+        "chapter": "Postgres Module",
+        "url": "https://java.testcontainers.org/modules/databases/postgres/",
+        "takeaway": "Модуль запускает настоящую PostgreSQL выбранной версии и предоставляет данные для подключения по JDBC. Приложение может проверить реальную миграцию и обработку ошибок драйвера на изолированной базе."
+      },
+      "kind": "choice",
+      "options": [
+        "Проверить equals на двух Java-объектах кресла и объявить миграцию готовой",
+        "Вручную создать правильную таблицу прямо в тесте вместо запуска проверяемой миграции и сравнить только её описание",
+        "Применить миграцию, успешно вставить (Jazz,12) и (Folk,12), для повтора (Jazz,12) проверить 23505 и наличие только двух исходных строк",
+        "Вставить два раза (Jazz,12) и принять любое исключение за доказательство правильной схемы"
+      ],
+      "answer": 2,
+      "feedback": [
+        "Равенство Java-объектов ничего не доказывает о составе ограничений PostgreSQL.",
+        "Этот тест подтвердит свою собственную DDL, а дефект поставляемой миграции останется скрыт.",
+        "Да. Положительные и отрицательный примеры проходят через реальную миграцию и отличаются у всех трёх схем.",
+        "И ошибочный UNIQUE(seat) отклонит повтор. Ещё нужно доказать, что тот же номер кресла допустим на другом мероприятии."
+      ],
+      "explanation": "Разные концерты проверяют достаточность составного ключа, а повтор той же пары проверяет наличие ограничения. SQLSTATE отделяет ожидаемую причину отказа от других ошибок базы."
+    },
+    {
+      "id": "build-debug-trace",
+      "title": "Стек исключения и условная точка останова в IDE",
+      "topic": "Поиск и фиксация дефекта",
+      "minutes": 22,
+      "kind": "choice",
+      "lead": "Покупатель взял пять билетов по 101 рублю. Касса списала 505 рублей, хотя обещала скидку. Определи, какая строка решила судьбу скидки.",
+      "theory": [
+        {
+          "title": "Начни с числа, которое можно проверить",
+          "text": "Одна покупка без скидки стоит 5 × 101 = 505. При скидке 10% и округлении итоговой цены вниз касса должна получить 454. Заказы с четырьмя и шестью билетами проверены отдельно и выглядят правильно. Эта пара наблюдений сужает поиск до границы правила.",
+          "diagram": [
+            "Ввод: 101 и 5",
+            "Без скидки: 505",
+            "По договору: 454"
+          ]
+        },
+        {
+          "title": "Прочитай стек снизу до места расчёта",
+          "text": "Стек показывает, кто кого вызвал. Например, тест вызвал метод расчёта, а тот отверг входные данные. Для исключения найди его тип и первый подходящий кадр своего кода. У неверной суммы может вообще не быть исключения. Тогда начни с проверочного примера и поставь остановку внутри расчёта.",
+          "code": "IllegalArgumentException: quantity\n    at ticketflow.TicketPricing.total(TicketPricing.java:12)\n    at ticketflow.TicketPricingTest.rejectsBadQuantity(TicketPricingTest.java:24)\n// Учебный пример стека. Номера строк зависят от версии файла."
+        },
+        {
+          "title": "Остановись на нужном заказе",
+          "text": "Открой скачанный проект в IDE и найди метод TicketPricing.total. В учебной копии на время замени порог >= 5 на > 5. Поставь точку останова на строке выбора скидки, задай условие quantity == 5 и запусти main в режиме Debug с аргументами 101 5. Посмотри unitPriceRub, quantity и значение условия. Шагни за вычисление и сравни возвращённую сумму с ожиданием. Для следующего урока сохрани это состояние в своей учебной копии."
+        }
+      ],
+      "task": "Отладчик показал quantity = 5, полную цену 505 и результат 505 уже при выходе из total. Что проверить следующим шагом, чтобы локализовать причину?",
+      "hints": [
+        "Сумма уже неверна до печати чека.",
+        "Для пяти и шести билетов выбран один и тот же путь?"
+      ],
+      "reading": {
+        "book": "IntelliJ IDEA Help",
+        "author": "JetBrains",
+        "chapter": "Breakpoints · Conditions",
+        "url": "https://www.jetbrains.com/help/idea/using-breakpoints.html",
+        "takeaway": "Условие точки останова фильтрует вызовы по данным конкретного случая. Осмотр значений перед ветвлением и после него позволяет заметить первое расхождение с договором."
+      },
+      "attachment": {
+        "label": "Скачать Maven-проект TicketFlow",
+        "url": "/assets/ticketflow-build-lab.zip"
+      },
+      "options": [
+        "Проверить выражение порога внутри total на 4, 5 и 6 билетах и проследить выбранную ветвь.",
+        "Изменить форматирование строки в main и посмотреть, изменится ли сумма внутри total.",
+        "Увеличить тайм-аут запуска, чтобы скидка успела примениться."
+      ],
+      "answer": 0,
+      "feedback": [
+        "Так можно увидеть, где ровно пять перестают удовлетворять условию.",
+        "Метод уже вернул 505 до форматирования.",
+        "Метод вычисляет число синхронно. В трассе нет операции ожидания."
+      ],
+      "explanation": "В учебной версии условие quantity > 5 даёт false при quantity == 5. Эта проверка объясняет, почему четыре и шесть проходят старые тесты. Теперь воспроизведи ровно пять в автоматическом тесте."
+    },
+    {
+      "id": "build-discount-regression",
+      "title": "Минимальный воспроизводимый тест для ошибочной скидки",
+      "topic": "Поиск и фиксация дефекта",
+      "minutes": 27,
+      "kind": "junit",
+      "lead": "Напиши один маленький тест, который сообщит, если скидка снова пропадёт на границе или касса округлит итог в другую сторону.",
+      "theory": [
+        {
+          "title": "Сохрани самый маленький пример",
+          "text": "Чтобы воспроизвести ошибку расчёта, достаточно вызвать один метод с двумя числами. Оплата, состояние базы и запуск всего сайта добавляют зависимости. Правило относится к одной функции, поэтому независимый тест этой функции даёт короткий путь от причины до результата.",
+          "diagram": [
+            "Выбрать граничный заказ",
+            "Вызвать total",
+            "Сравнить с расчётом вручную"
+          ]
+        },
+        {
+          "title": "Подбери данные, способные отличить две ошибки",
+          "text": "Цена 200 и количество 5 отлично проверяют порог. Но 90% от 1 000 — целое число, так что этот пример пропустит неверное округление. Подбери цену, при которой после скидки останется половина рубля. Ожидание посчитай вручную. Если скопировать формулу из метода в тест, можно скопировать и сам дефект."
+        },
+        {
+          "title": "Красный, зелёный, затем повтор",
+          "text": "В браузере «Запустить тесты» выполняет JUnit на показанной рабочей реализации. «Проверить решение» дополнительно запускает твой тест на версиях с внесёнными ошибками. В скачанном проекте то же правило находится в ticketflow.TicketPricing. Перенеси тест в TicketPricingTest, замени имя класса и проверь, что тест краснеет при > 5, а после исправления становится зелёным.",
+          "code": "./mvnw -Dtest=TicketPricingTest test"
+        }
+      ],
+      "task": "Для TicketOffice.total напиши регрессионный JUnit-тест. Скидка начинается ровно с пяти билетов, дробный итог округляется вниз до целого рубля. Тест должен обнаружить позднее применение скидки и округление вверх. На рабочей версии все твои проверки должны проходить.",
+      "hints": [
+        "Граничное количество — пять.",
+        "Выбери цену, при которой полная стоимость заказа с пятью билетами не кратна десяти.",
+        "Сверяй точный итог, а не только то, что сумма стала меньше полной цены."
+      ],
+      "reading": {
+        "book": "JUnit 5 User Guide",
+        "author": "Команда JUnit",
+        "chapter": "§ 2.5 · Assertions",
+        "url": "https://docs.junit.org/5.11.4/user-guide/#writing-tests-assertions",
+        "takeaway": "Утверждение связывает наблюдаемый результат с ожиданием из договора. При расхождении JUnit показывает значения, по которым можно воспроизвести ошибку."
+      },
+      "attachment": {
+        "label": "Скачать Maven-проект TicketFlow",
+        "url": "/assets/ticketflow-build-lab.zip"
+      },
+      "subject": "public final class TicketOffice {\n    public static int total(int unitPriceRub, int quantity) {\n        if (unitPriceRub < 0 || unitPriceRub > 1_000_000 ||\n                quantity < 0 || quantity > 1_000) {\n            throw new IllegalArgumentException(\"Цена или количество вне диапазона\");\n        }\n        long full = (long) unitPriceRub * quantity;\n        return (int) (quantity >= 5 ? full * 90 / 100 : full);\n    }\n}",
+      "starter": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nclass TicketOfficeTest {\n    @Test\n    void discountAtTheFirstEligibleQuantity() {\n        // Выбери цену и размер заказа, затем проверь точную сумму.\n    }\n}",
+      "solution": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertEquals;\n\nclass TicketOfficeTest {\n    @Test\n    void discountAtTheFirstEligibleQuantity() {\n        assertEquals(454, TicketOffice.total(101, 5));\n    }\n}",
+      "mutants": [
+        {
+          "name": "Порог сдвинут на один билет",
+          "source": "public final class TicketOffice {\n    public static int total(int unitPriceRub, int quantity) {\n        if (unitPriceRub < 0 || unitPriceRub > 1_000_000 ||\n                quantity < 0 || quantity > 1_000) {\n            throw new IllegalArgumentException(\"Цена или количество вне диапазона\");\n        }\n        long full = (long) unitPriceRub * quantity;\n        return (int) (quantity > 5 ? full * 90 / 100 : full);\n    }\n}",
+          "feedback": "Вызови метод на первом количестве, которое уже даёт скидку."
+        },
+        {
+          "name": "Итог округляется вверх",
+          "source": "public final class TicketOffice {\n    public static int total(int unitPriceRub, int quantity) {\n        if (unitPriceRub < 0 || unitPriceRub > 1_000_000 ||\n                quantity < 0 || quantity > 1_000) {\n            throw new IllegalArgumentException(\"Цена или количество вне диапазона\");\n        }\n        long full = (long) unitPriceRub * quantity;\n        return (int) (quantity >= 5 ? (full * 90 + 99) / 100 : full);\n    }\n}",
+          "feedback": "Проверь сумму со строго дробным результатом после скидки."
+        }
+      ]
+    },
+    {
+      "id": "build-fix-commit",
+      "title": "Небольшой Git-коммит с исправлением и тестом на повтор ошибки",
+      "topic": "Поиск и фиксация дефекта",
+      "minutes": 35,
+      "kind": "choice",
+      "lead": "Подготовь одно изменение, которое другой разработчик сможет получить из Git, собрать и проверить на своём компьютере.",
+      "theory": [
+        {
+          "title": "Зафиксируй исходную учебную версию",
+          "text": "Работай в отдельной распакованной копии. Для исходной точки установи учебный дефект > 5 и оставь исходные тесты из архива, в которых есть четыре и шесть билетов. Сделай начальный локальный коммит этой версии. В отдельной папке со своим репозиторием можно затем проследить весь путь исправления.",
+          "code": "git init\ngit add .\ngit commit -m \"Учебная касса до исправления порога\""
+        },
+        {
+          "title": "Сохрани доказательство",
+          "text": "Добавь в TicketPricingTest проверку ровно пяти билетов по 101 рублю. Запусти её до правки кода. Убедись, что сообщение говорит об ожидаемых 454 и полученных 505. Исправь сравнение в TicketPricing и выполни чистую сборку. Запусти собранный JAR на том же входе.",
+          "code": "./mvnw -Dtest=TicketPricingTest test\n# После изменения условия в TicketPricing.java\n./mvnw clean verify\njava -jar target/ticketflow-build-lab-1.0.0.jar 101 5"
+        },
+        {
+          "title": "Проверь содержимое будущего коммита",
+          "text": "У Git есть рабочие файлы, область подготовленных изменений (индекс) и история. Обычный git diff показывает изменения рабочих файлов относительно индекса. git diff --cached показывает подготовленное относительно HEAD. Перед коммитом прочти именно его. В коммит должны попасть строка с порогом и тест, который защищает эту строку.",
+          "diagram": [
+            "Рабочие файлы",
+            "git add выбирает изменения",
+            "git diff --cached показывает снимок",
+            "git commit сохраняет снимок"
+          ],
+          "code": "git add src/main/java/ticketflow/TicketPricing.java src/test/java/ticketflow/TicketPricingTest.java\ngit diff --cached\ngit commit -m \"Применить групповую скидку с пятого билета\"\ngit show --stat -1\ngit status --short"
+        },
+        {
+          "title": "Критерий готовности",
+          "text": "Из зафиксированной версии другой разработчик может выполнить ./mvnw clean verify и получить для 101 5 строку «Итого: 454 руб.». В локальном Git доступны обе части исправления. В браузере проверяется умение прочитать состояние индекса. Сам коммит и сборку выполни в скачанном проекте."
+        }
+      ],
+      "task": "Локальные тесты зелёные. git diff --cached --name-only показывает только src/main/java/ticketflow/TicketPricing.java, а git diff --name-only показывает src/test/java/ticketflow/TicketPricingTest.java. Как завершить работу, чтобы коллега получил и исправление, и его проверку?",
+      "hints": [
+        "В коммит попадёт содержимое индекса.",
+        "Определи, где пока находится новый тест."
+      ],
+      "reading": {
+        "book": "Pro Git",
+        "author": "Скотт Чакон и Бен Страуб",
+        "chapter": "Глава 2 · Recording Changes to the Repository",
+        "url": "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository",
+        "takeaway": "Каждый git add подготавливает версию файла на момент команды. Если файл менялся дальше, проверь обе разницы и подготовь окончательную версию перед коммитом."
+      },
+      "attachment": {
+        "label": "Скачать Maven-проект TicketFlow",
+        "url": "/assets/ticketflow-build-lab.zip"
+      },
+      "options": [
+        "Сразу выполнить git commit. Успешный запуск Maven автоматически включает тесты в индекс.",
+        "Добавить файл TicketPricingTest.java, перечитать git diff --cached и закоммитить обе правки вместе.",
+        "Добавить каталог target и закоммитить скомпилированный тест вместо исходного файла."
+      ],
+      "answer": 1,
+      "feedback": [
+        "Maven не меняет индекс Git. В истории окажется только исправление.",
+        "В снимке будут и причина изменения, и тест, который ловит регрессию.",
+        "Коллега должен иметь возможность заново собрать тест из исходного кода."
+      ],
+      "explanation": "Тест ещё находился только в рабочем дереве. После git add перечитай подготовленный diff и проверь git show после коммита. Локальная практика завершена, когда этот снимок собирается и даёт 454 рубля на граничном заказе."
+    }
+  ]
+}

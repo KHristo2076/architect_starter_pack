@@ -1,0 +1,58 @@
+x-cashdesk: &cashdesk
+  networks: [release-link]
+  read_only: true
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=8m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment:
+    RELEASE_ENV: ${DELIVERY_ENV:-workshop}
+  cpus: 1
+  mem_limit: 128m
+  pids_limit: 64
+  stop_grace_period: 8s
+  healthcheck:
+    test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q ' 200 '"]
+    interval: 10s
+    start_period: 2s
+    timeout: 3s
+    retries: 5
+  restart: always
+
+services:
+  release-stable:
+    <<: *cashdesk
+    build:
+      context: .
+      dockerfile: Dockerfile.cashdesk
+      args:
+        RELEASE_VERSION: "1.0.0"
+        DELIVERY_REVISION: ${DELIVERY_REVISION:-working-tree}
+  release-candidate:
+    <<: *cashdesk
+    build:
+      context: .
+      dockerfile: Dockerfile.cashdesk
+      args:
+        RELEASE_VERSION: "2.0.0"
+        DELIVERY_REVISION: ${DELIVERY_REVISION:-working-tree}
+  release-lab:
+    build: .
+    networks: [default, release-link]
+    ports: ["127.0.0.1:${DELIVERY_PORT:-18775}:8080"]
+    depends_on:
+      release-stable: {condition: service_healthy}
+      release-candidate: {condition: service_healthy}
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=8m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 80m
+    pids_limit: 48
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 4
+    restart: always
+networks:
+  release-link: {internal: true}

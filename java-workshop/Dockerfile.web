@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN mkdir -p /data /ipc && chown 1010:1010 /data
+RUN pip install --no-cache-dir --only-binary=:all: "psycopg[binary]==3.3.9" "pglast==7.25"
+COPY backend/*.py ./
+USER 1010:1010
+CMD ["python", "web.py"]

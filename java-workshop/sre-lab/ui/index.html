@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5fa">
+  <title>Дежурная смена · TicketFlow</title>
+  <link rel="stylesheet" href="/lab.css">
+  <script defer src="/results.js"></script>
+  <script defer src="/slo.js"></script>
+  <script defer src="/ui.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a class="back" href="http://127.0.0.1:18765/#program/sre-security">К урокам блока</a>
+      <h1>Дежурная смена</h1>
+      <p>Покупатель сообщает о проблеме с билетом. Какая улика поможет понять, где остановилась бронь и что нужно проверить после исправления?</p>
+    </header>
+    <nav aria-label="Опыты">
+      <a href="#trace">Трасса HTTP</a>
+      <a href="#event">Событие Kafka</a>
+      <a href="#slo">Бюджет ошибок</a>
+      <a href="#restore">Восстановление</a>
+    </nav>
+    <section class="brief" aria-labelledby="title">
+      <h2 id="title"></h2>
+      <p id="premise"></p>
+      <form id="experiment">
+        <div class="field"><label for="variant" id="variant-label">Условия опыта</label><select id="variant"></select></div>
+        <div class="field" id="goal-field" hidden><label for="goal">Цель на 30 суток</label><select id="goal">
+          <option value="10">99,9% хороших ответов</option>
+          <option value="50">99,5% хороших ответов</option>
+          <option value="100">99% хороших ответов</option>
+        </select></div>
+        <button id="run" type="submit">Запустить опыт</button>
+      </form>
+    </section>
+    <p id="status" role="status"></p>
+    <section id="result" aria-label="Результат опыта" hidden></section>
+  </main>
+</body>
+</html>

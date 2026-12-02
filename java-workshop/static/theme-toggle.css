@@ -1,0 +1,55 @@
+:root[data-theme="light"] { color-scheme: light; }
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: auto;
+  flex: none;
+}
+#theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .86rem;
+  font-weight: 550;
+  white-space: nowrap;
+}
+#theme-toggle:hover { border-color: var(--purple); }
+#theme-toggle .icon { width: 17px; height: 17px; color: var(--deep); }
+.theme-track {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  width: 26px;
+  height: 16px;
+  padding: 2px;
+  background: var(--sub);
+  border: 1px solid transparent;
+  border-radius: 999px;
+}
+.theme-track::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--paper);
+}
+:root[data-theme="dark"] .theme-track { background: var(--purple); }
+:root[data-theme="dark"] .theme-track::before { margin-inline-start: auto; }
+@media (max-width: 720px) {
+  #theme-toggle { min-height: 44px; }
+  .topbar-actions .local-status { display: none; }
+}
+@media (max-width: 490px) {
+  .theme-label { display: none; }
+}
+@media (forced-colors: active) {
+  .theme-track { border-color: ButtonText; }
+  .theme-track::before { background: ButtonText; forced-color-adjust: none; }
+}

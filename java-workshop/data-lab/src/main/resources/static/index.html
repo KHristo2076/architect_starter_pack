@@ -1,0 +1,7 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Журнал броней · TicketFlow</title><link rel="stylesheet" href="/lab.css"><script defer src="/ui.js"></script></head><body>
+<h1>Журнал броней TicketFlow</h1><p>В базе уже живут две учебные брони. № 1 принадлежит Анне, № 2 — Борису. Войди за одного из них и сравни свой список со списком кассира.</p>
+<fieldset><legend>Учебная сессия</legend><div class="actions"><button data-login="anna">Войти за Анну</button><button data-login="boris">Войти за Бориса</button><button data-login="cashier">Войти за кассира</button><button id="logout">Выйти</button></div><p id="who" role="status"></p></fieldset>
+<fieldset><legend>Брони</legend><button id="list">Получить список</button>
+<label>Номер брони<input id="bookingId" type="number" min="1" value="1"></label><button id="read">Прочитать карточку</button>
+<label>Название события<input id="label" maxlength="80" value="Летний концерт"></label><div class="actions"><button id="create">Создать бронь</button><button id="edit" disabled>Сохранить название в открытой карточке</button></div><p id="version"></p></fieldset>
+<h2>Ответ сервера</h2><pre id="result" aria-live="polite">Выполни запрос, чтобы увидеть результат.</pre></body></html>

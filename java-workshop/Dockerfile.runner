@@ -1,0 +1,23 @@
+FROM eclipse-temurin:21-jdk-noble AS spring-libraries
+ADD --checksum=sha256:4b7195b6a4f5c81af4c0212677a32ee8143643401bc6e1e8412e6b06ea82beac https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.tar.gz /tmp/maven.tgz
+RUN tar -xzf /tmp/maven.tgz -C /opt
+ENV PATH="/opt/apache-maven-3.9.11/bin:$PATH"
+WORKDIR /deps
+COPY spring-lab/pom.xml .
+RUN --mount=type=cache,target=/root/.m2,sharing=locked mvn -B -ntp org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
+    -DincludeArtifactIds=spring-test,spring-core,spring-jcl,spring-context,spring-web,spring-webmvc,spring-expression,spring-aop,spring-beans,tomcat-embed-core,micrometer-observation,micrometer-commons,jackson-core,jackson-databind,jackson-annotations \
+    -DoutputDirectory=/deps/lib
+FROM eclipse-temurin:21-jdk-noble AS jdk
+WORKDIR /opt/workshop
+ADD --checksum=sha256:b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar /opt/workshop/junit.jar
+COPY backend/JupiterRun.java /tmp/JupiterRun.java
+RUN chmod 0444 junit.jar && javac -proc:none --release 21 -cp junit.jar -d . /tmp/JupiterRun.java
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY --from=jdk /opt/java/openjdk /opt/java/openjdk
+COPY --from=jdk /opt/workshop /opt/workshop
+COPY --from=spring-libraries /deps/lib /opt/workshop/spring
+RUN mkdir -p /ipc
+COPY backend/runner.py .
+CMD ["python", "runner.py"]

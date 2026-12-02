@@ -1,0 +1,13 @@
+**
+!Dockerfile.web
+!Dockerfile.runner
+!Dockerfile.postgres
+!backend/
+!backend/*.py
+!backend/JupiterRun.java
+!backend/pg_init/
+!backend/pg_init/*.conf
+!backend/pg_init/*.sql
+
+!spring-lab/
+!spring-lab/pom.xml

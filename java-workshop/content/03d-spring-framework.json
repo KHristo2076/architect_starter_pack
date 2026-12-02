@@ -1,0 +1,783 @@
+{
+  "id": "spring-framework",
+  "title": "Spring Framework, Boot и MVC",
+  "description": "Собери Spring-кассу, проведи запрос через MVC и напиши тесты на внедрение зависимостей и контракт брони. В лаборатории работает Spring Boot на Java 21.",
+  "roadmap": "Backend Frameworks · APIs · Testing",
+  "lessons": [
+    {
+      "id": "spring-ioc",
+      "topic": "Контейнер Spring",
+      "title": "Инверсия управления на двух вариантах сборки кассы",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Кассе нужен список мест. Кто должен решить, какой список ей достанется?",
+      "theory": [
+        {
+          "title": "Собери кассу руками",
+          "text": "Представь кассира и журнал занятых мест. Кассир умеет принимать бронь. Журнал умеет отвечать, свободно ли кресло. Создадим их в одной точке входа и передадим журнал через конструктор. В обычном Java-тесте можно собрать такую же пару без запуска сервера.",
+          "code": "var ledger = new SeatLedger();\nvar office = new TicketFlow.Office(\"Репетиция\");\nvar service = new BookingService(ledger, office);"
+        },
+        {
+          "title": "Передай сборку контейнеру",
+          "text": "В приложении Spring читает описания компонентов и подбирает зависимости по типам. Когда нужен BookingService, он вызывает конструктор с подготовленными аргументами. Код бронирования по-прежнему вызывает ledger.claim(seat). Изменилась точка, где принимается решение о сборке.",
+          "diagram": [
+            "Контейнер читает конфигурацию",
+            "Находит зависимости",
+            "Вызывает конструктор",
+            "Контроллер получает сервис"
+          ]
+        }
+      ],
+      "task": "Ты хочешь проверить правило бронирования на двух разных журналах. Какой способ сборки позволит подменить журнал из теста?",
+      "options": [
+        "Создавать новый журнал внутри reserve при каждом вызове",
+        "Передавать журнал в конструктор сервиса",
+        "Хранить журнал в статическом поле контроллера"
+      ],
+      "answer": 1,
+      "feedback": [
+        "При каждом вызове исчезает память о предыдущей броне.",
+        "Да. Тест сам выбирает объект и передаёт его сервису.",
+        "Общее изменяемое поле свяжет тесты между собой."
+      ],
+      "explanation": "Да. Тест сам выбирает объект и передаёт его сервису.",
+      "hints": [
+        "При внедрении зависимостей потребитель объявляет, что ему требуется. Решение о создании объекта остаётся у вызывающей стороны."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "Инверсия управления на двух вариантах сборки кассы",
+        "url": "https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html",
+        "takeaway": "При внедрении зависимостей потребитель объявляет, что ему требуется. Решение о создании объекта остаётся у вызывающей стороны."
+      },
+      "attachment": {
+        "url": "/assets/ticketflow-spring-lab.zip",
+        "label": "Скачать Maven-проект и задания"
+      }
+    },
+    {
+      "id": "spring-bean-wiring",
+      "topic": "Контейнер Spring",
+      "title": "Конфигурация, Bean и внедрение через конструктор",
+      "kind": "junit",
+      "minutes": 28,
+      "lead": "В конструктор кассы нужно передать часы. В тесте они всегда показывают полдень.",
+      "theory": [
+        {
+          "title": "Что регистрирует @Bean",
+          "text": "Метод конфигурации создаёт объект, а контейнер управляет полученным экземпляром. Так удобно подключить библиотечный класс, исходниками которого ты не владеешь. Имя бина по умолчанию совпадает с именем метода.",
+          "code": "@Bean\nClock clock() { return Clock.systemUTC(); }"
+        },
+        {
+          "title": "Почему бывает два кандидата",
+          "text": "Если единственному конструктору нужен Clock, Spring попробует выбрать подходящий бин. Два равноправных Clock без дополнительного признака делают выбор неоднозначным. @Qualifier на параметре указывает конкретного кандидата. @Primary задаёт предпочтение для обычного внедрения по типу.",
+          "diagram": [
+            "Параметр Clock",
+            "Найти кандидатов",
+            "Применить qualifier или primary",
+            "Передать Clock в конструктор"
+          ]
+        }
+      ],
+      "task": "В маленьком настоящем контексте уже зарегистрированы часы и TicketOffice. Касса обещает открыться через 60 секунд от показания внедрённых часов. Допиши тест, который обнаружит подмену часов системными и ошибку на границе минуты.",
+      "hints": [
+        "Время открытия выражено типом Instant.",
+        "Используй noon.plusSeconds(60) как ожидаемый результат."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "Конфигурация, Bean и внедрение через конструктор",
+        "url": "https://docs.spring.io/spring-framework/reference/core/beans/java/bean-annotation.html",
+        "takeaway": "Параметры метода @Bean тоже могут быть зависимостями. Их подбирает контейнер."
+      },
+      "subject": "import java.time.*;\n\npublic class TicketOffice {\n    private final Clock clock;\n    public TicketOffice(Clock clock) { this.clock = clock; }\n    public Instant opensAt() { return clock.instant().plusSeconds(60); }\n}",
+      "starter": "import java.time.*;\nimport org.junit.jupiter.api.Test;\nimport org.springframework.context.annotation.AnnotationConfigApplicationContext;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @Test void opensOneMinuteLater() {\n        var noon = Instant.parse(\"2030-01-01T12:00:00Z\");\n        try (var context = new AnnotationConfigApplicationContext()) {\n            context.registerBean(Clock.class, () -> Clock.fixed(noon, ZoneOffset.UTC));\n            context.registerBean(TicketOffice.class);\n            context.refresh();\n            var office = context.getBean(TicketOffice.class);\n            // Проверь момент открытия.\n        }\n    }\n}",
+      "solution": "import java.time.*;\nimport org.junit.jupiter.api.Test;\nimport org.springframework.context.annotation.AnnotationConfigApplicationContext;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @Test void opensOneMinuteLater() {\n        var noon = Instant.parse(\"2030-01-01T12:00:00Z\");\n        try (var context = new AnnotationConfigApplicationContext()) {\n            context.registerBean(Clock.class, () -> Clock.fixed(noon, ZoneOffset.UTC));\n            context.registerBean(TicketOffice.class);\n            context.refresh();\n            var office = context.getBean(TicketOffice.class);\n            assertEquals(noon.plusSeconds(60), office.opensAt());\n        }\n    }\n}",
+      "springMvc": true,
+      "mutants": [
+        {
+          "name": "Использование переданных часов",
+          "source": "import java.time.*;\n\npublic class TicketOffice {\n    private final Clock clock;\n    public TicketOffice(Clock clock) { this.clock = clock; }\n    public Instant opensAt() { return Instant.now().plusSeconds(60); }\n}",
+          "feedback": "Проверь результат относительно времени из Clock.fixed."
+        },
+        {
+          "name": "Длительность минуты",
+          "source": "import java.time.*;\n\npublic class TicketOffice {\n    private final Clock clock;\n    public TicketOffice(Clock clock) { this.clock = clock; }\n    public Instant opensAt() { return clock.instant().plusSeconds(59); }\n}",
+          "feedback": "Сравни момент целиком, включая секунды."
+        }
+      ]
+    },
+    {
+      "id": "spring-scope",
+      "topic": "Контейнер Spring",
+      "title": "Жизненный цикл и область видимости компонента",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Два покупателя нажали «Забронировать» одновременно. Какие Java-объекты они разделяют?",
+      "theory": [
+        {
+          "title": "Сколько экземпляров получит касса",
+          "text": "Обычный singleton-бин существует в одном экземпляре на определение бина в данном контексте. В нашем приложении BookingService общий. Временную переменную seat он держит в параметре метода. Если записать её в поле сервиса, два параллельных запроса смогут перезаписать выбор друг друга."
+        },
+        {
+          "title": "От старта до завершения",
+          "text": "Контейнер создаёт объект, внедряет зависимости, вызывает методы инициализации и подготавливает бин к использованию. @PostConstruct подходит для короткой проверки настроек. При штатном закрытии контекста управляемый singleton может освободить ресурс в @PreDestroy."
+        },
+        {
+          "title": "Зачем здесь @SessionScope",
+          "text": "В учебном зале журнал принадлежит HTTP-сессии покупателя. В общий сервис Spring передаёт прокси: при вызове claim он находит SeatLedger текущей сессии. В двух вкладках одного браузера с общей cookie зал обычно один. Для настоящего концерта остатки нужно хранить совместно для всех покупателей и экземпляров приложения.",
+          "code": "@Bean\n@SessionScope\nSeatLedger seatLedger() { return new SeatLedger(); }"
+        }
+      ],
+      "task": "Одновременно приходят запросы из двух разных сессий к одному экземпляру приложения. Сколько журналов получат эти покупатели при первом обращении?",
+      "options": [
+        "Один на приложение",
+        "Два, по одному на сессию",
+        "Новый журнал на каждый вызов claim"
+      ],
+      "answer": 1,
+      "feedback": [
+        "Так выглядел бы обычный singleton-журнал.",
+        "Прокси выбирает экземпляр текущей сессии.",
+        "Объект живёт дольше одного запроса."
+      ],
+      "explanation": "Прокси выбирает экземпляр текущей сессии.",
+      "hints": [
+        "Область видимости отвечает за время жизни объекта. Безопасность параллельного изменения данных требуется продумать отдельно."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "Жизненный цикл и область видимости компонента",
+        "url": "https://docs.spring.io/spring-framework/reference/core/beans/factory-scopes.html",
+        "takeaway": "Область видимости отвечает за время жизни объекта. Безопасность параллельного изменения данных требуется продумать отдельно."
+      }
+    },
+    {
+      "id": "spring-proxy-call",
+      "topic": "Контейнер Spring",
+      "title": "Прокси и граница вызова метода",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "На схеме у кассы появился посредник. Почему один вызов проходит через него, а соседний — мимо?",
+      "theory": [
+        {
+          "title": "Перехват на входе",
+          "text": "В обычном режиме Spring AOP вызывающая сторона получает прокси. Когда контроллер вызывает метод через эту ссылку, посредник может открыть транзакцию, передать управление целевому сервису и завершить транзакцию после возврата.",
+          "diagram": [
+            "Контроллер",
+            "Прокси сервиса",
+            "Целевой метод",
+            "Возврат в прокси"
+          ]
+        },
+        {
+          "title": "Вызов внутри самого объекта",
+          "text": "Рассмотри отдельный пример с подключённым менеджером транзакций. Внешний вызов резервирования идёт через прокси, а this.writeAudit() выполняется на текущем объекте. Для внутреннего вызова отдельный перехват REQUIRES_NEW в таком режиме не происходит. Если операции нужна отдельная граница, вынеси её в другой бин и вызывай его через внедрённую ссылку.",
+          "code": "public void reserve() { this.writeAudit(); }\n\n@Transactional(propagation = Propagation.REQUIRES_NEW)\npublic void writeAudit() { /* сохранить событие */ }"
+        }
+      ],
+      "task": "У reserve уже открыта транзакция. Внутри он вызывает this.writeAudit(). Что происходит с объявленным REQUIRES_NEW в обычном proxy-режиме?",
+      "options": [
+        "Обязательно открывается вторая транзакция",
+        "Вся исходная транзакция отменяется",
+        "Вызов обходит перехватчик, код продолжает работать в исходной транзакции"
+      ],
+      "answer": 2,
+      "feedback": [
+        "Для этой семантики вызов должен пройти через транзакционный прокси.",
+        "Сам по себе внутренний вызов не отменяет текущую транзакцию.",
+        "Текущая транзакция сохраняется, а новой границы у внутреннего вызова нет."
+      ],
+      "explanation": "Текущая транзакция сохраняется, а новой границы у внутреннего вызова нет.",
+      "hints": [
+        "Проследи ссылку, через которую вызывается метод. Для Spring AOP она определяет, будет ли применён перехватчик."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "Прокси и граница вызова метода",
+        "url": "https://docs.spring.io/spring-framework/reference/core/aop/proxying.html",
+        "takeaway": "Проследи ссылку, через которую вызывается метод. Для Spring AOP она определяет, будет ли применён перехватчик."
+      }
+    },
+    {
+      "id": "spring-boot-start",
+      "topic": "Spring Boot изнутри",
+      "title": "Старт приложения и встроенный сервер",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Метод main состоит из одной строки. Откуда берутся контроллер и порт для HTTP?",
+      "theory": [
+        {
+          "title": "Одна точка входа",
+          "text": "@SpringBootApplication объединяет конфигурацию, включение автоконфигурации и поиск компонентов. Класс TicketFlow находится в пакете ticketflow, поэтому классы в этом пакете и его подпакетах попадают в обычное сканирование. Соседний пакет автоматически под него не попадает.",
+          "code": "SpringApplication.run(TicketFlow.class, args);"
+        },
+        {
+          "title": "Что слушает порт",
+          "text": "SpringApplication готовит окружение и контекст. Для servlet-приложения с подходящими зависимостями Boot настраивает встроенный сервер. Если порт занят, приложение не сможет начать принимать HTTP-запросы. В контейнере лаборатории сервер слушает 8080, а Docker публикует его на локальном порту 18767.",
+          "diagram": [
+            "main",
+            "Окружение и контекст",
+            "Встроенный Tomcat",
+            "HTTP-запрос"
+          ]
+        }
+      ],
+      "task": "JAR собрался успешно. При запуске журнал сообщает «Port 8080 was already in use». Где искать причину?",
+      "options": [
+        "В привязке сетевого порта при старте",
+        "В проверке DTO контроллера",
+        "В SQL-запросе поиска мест"
+      ],
+      "answer": 0,
+      "feedback": [
+        "Верно. JVM дошла до старта сервера. Освободи порт или укажи другой server.port.",
+        "До обработки входящего запроса приложение ещё не дошло.",
+        "Сообщение относится к порту встроенного сервера."
+      ],
+      "explanation": "Верно. JVM дошла до старта сервера. Освободи порт или укажи другой server.port.",
+      "hints": [
+        "Отделяй сборку JAR, создание контекста и готовность HTTP-сервера. Ошибки на этих этапах наблюдаются по-разному."
+      ],
+      "reading": {
+        "book": "Spring Boot 3.5",
+        "author": "Spring",
+        "chapter": "Старт приложения и встроенный сервер",
+        "url": "https://docs.spring.io/spring-boot/3.5/reference/using/using-the-springbootapplication-annotation.html",
+        "takeaway": "Отделяй сборку JAR, создание контекста и готовность HTTP-сервера. Ошибки на этих этапах наблюдаются по-разному."
+      },
+      "springLab": true,
+      "attachment": {
+        "url": "/assets/ticketflow-spring-lab.zip",
+        "label": "Скачать Maven-проект и задания"
+      }
+    },
+    {
+      "id": "spring-boot-conditions",
+      "topic": "Spring Boot изнутри",
+      "title": "Стартеры и условия автоконфигурации",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Ты добавил стартер и увидел Tomcat. Почему одна зависимость меняет поведение приложения?",
+      "theory": [
+        {
+          "title": "Стартер собирает зависимости",
+          "text": "В учебном pom.xml spring-boot-starter-web приносит согласованный набор библиотек для MVC и встроенного сервера. Parent фиксирует совместимые версии. Сам стартер помогает собрать classpath. Решение о создании конкретных бинов принимает конфигурация при старте."
+        },
+        {
+          "title": "Условие проверяется на старте",
+          "text": "Представь автоконфигурацию учебной библиотеки. Если доступен нужный класс и своего PricePolicy ещё нет, библиотека предоставляет стандартную политику. Добавление собственного бина может отключить этот запасной вариант. В отчёте условий видно, какие проверки совпали.",
+          "code": "@Bean\n@ConditionalOnMissingBean(PricePolicy.class)\nPricePolicy standardPrice() { return new StandardPrice(); }"
+        }
+      ],
+      "task": "После подключения своего PricePolicy стандартный бин из примера перестал создаваться. Как это проверить?",
+      "options": [
+        "Повторить запрос из другого браузера",
+        "Прочитать результат условия ConditionalOnMissingBean в отчёте старта",
+        "Увеличить пул потоков Tomcat"
+      ],
+      "answer": 1,
+      "feedback": [
+        "Выбор определения бина происходит до первого HTTP-запроса.",
+        "Отчёт укажет, что условие отсутствия бина не выполнено.",
+        "Размер пула не влияет на существование определения PricePolicy."
+      ],
+      "explanation": "Отчёт укажет, что условие отсутствия бина не выполнено.",
+      "hints": [
+        "Сначала выясни условие, затем проверь classpath, свойства и уже зарегистрированные бины."
+      ],
+      "reading": {
+        "book": "Spring Boot 3.5",
+        "author": "Spring",
+        "chapter": "Стартеры и условия автоконфигурации",
+        "url": "https://docs.spring.io/spring-boot/3.5/reference/using/auto-configuration.html",
+        "takeaway": "Сначала выясни условие, затем проверь classpath, свойства и уже зарегистрированные бины."
+      }
+    },
+    {
+      "id": "spring-boot-settings",
+      "topic": "Spring Boot изнутри",
+      "title": "Привязка параметров, профили и порядок источников настроек",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Один JAR запускают как обычную кассу и как репетиционную. Как проверить, какую настройку он выбрал?",
+      "theory": [
+        {
+          "title": "Имя свойства становится полем",
+          "text": "@ConfigurationProperties связывает дерево настроек с типом. В проекте record Office получает строку ticketflow.office-name. BookingService читает её как office.officeName(), и значение видно в JSON успешного ответа.",
+          "code": "@ConfigurationProperties(\"ticketflow\")\npublic record Office(String officeName) {}"
+        },
+        {
+          "title": "Проверь конфликт источников",
+          "text": "В обычном файле записано TicketFlow, в application-rehearsal.properties — Репетиция. При активном rehearsal профильный файл перекрывает базовый в том же расположении. В обычном запуске аргумент командной строки перекроет оба. Для опыта запусти собранный JAR на другом порту и создай бронь.",
+          "code": "java -jar target/spring-lab-1.0.jar --server.port=18080 --spring.profiles.active=rehearsal --ticketflow.office-name=Studio"
+        }
+      ],
+      "task": "При указанном запуске что окажется в поле office новой брони?",
+      "options": [
+        "TicketFlow",
+        "Репетиция",
+        "Studio"
+      ],
+      "answer": 2,
+      "feedback": [
+        "Базовый файл перекрыт более приоритетным источником.",
+        "Такое значение было бы без аргумента office-name.",
+        "Аргумент команды задаёт итоговое значение свойства."
+      ],
+      "explanation": "Аргумент команды задаёт итоговое значение свойства.",
+      "hints": [
+        "Смотри одновременно на активный профиль, расположение файлов и приоритет источников конкретного запуска."
+      ],
+      "reading": {
+        "book": "Spring Boot 3.5",
+        "author": "Spring",
+        "chapter": "Привязка параметров, профили и порядок источников настроек",
+        "url": "https://docs.spring.io/spring-boot/3.5/reference/features/external-config.html",
+        "takeaway": "Смотри одновременно на активный профиль, расположение файлов и приоритет источников конкретного запуска."
+      }
+    },
+    {
+      "id": "spring-mvc-route",
+      "title": "Фильтр, DispatcherServlet и выбор контроллера",
+      "topic": "Путь HTTP-запроса",
+      "minutes": 20,
+      "kind": "sequence",
+      "lead": "Как один POST находит конкретный Java-метод среди всех классов приложения?",
+      "theory": [
+        {
+          "title": "Поставь метку до контроллера",
+          "text": "Сначала запрос принимает servlet-контейнер. В проекте RequestIdFilter добавляет в ответ X-Request-Id и передаёт управление дальше через chain.doFilter. Заголовок виден и при ошибке в JSON, когда метод контроллера ещё не выполнялся.",
+          "code": "response.setHeader(\"X-Request-Id\", UUID.randomUUID().toString());\nchain.doFilter(request, response);"
+        },
+        {
+          "title": "Прочитай маршрут",
+          "text": "DispatcherServlet спрашивает HandlerMapping, какой обработчик подходит под метод и путь. HandlerAdapter готовит аргументы и вызывает его. Для @RestController результат обычно превращается в тело ответа через HttpMessageConverter.",
+          "diagram": [
+            "Фильтр",
+            "DispatcherServlet",
+            "Выбор обработчика",
+            "Подготовка аргументов",
+            "Метод контроллера",
+            "Запись ответа"
+          ]
+        }
+      ],
+      "task": "Расставь пять событий обработки успешного POST. Начни с фильтра, закончи записью тела ответа.",
+      "starter": "[]",
+      "steps": [
+        {
+          "id": "2",
+          "label": "HandlerMapping находит метод для POST /bookings."
+        },
+        {
+          "id": "0",
+          "label": "Фильтр назначает X-Request-Id и передаёт запрос дальше."
+        },
+        {
+          "id": "4",
+          "label": "Конвертер записывает результат метода в HTTP-ответ."
+        },
+        {
+          "id": "1",
+          "label": "DispatcherServlet принимает запрос от цепочки фильтров."
+        },
+        {
+          "id": "3",
+          "label": "HandlerAdapter организует чтение аргументов и вызов метода."
+        }
+      ],
+      "answer": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "feedback": [
+        "Фильтр назначает X-Request-Id и передаёт запрос дальше.",
+        "DispatcherServlet принимает запрос от цепочки фильтров.",
+        "HandlerMapping находит метод для POST /bookings.",
+        "HandlerAdapter организует чтение аргументов и вызов метода.",
+        "Конвертер записывает результат метода в HTTP-ответ."
+      ],
+      "explanation": [
+        "Сначала запрос входит в цепочку фильтров.",
+        "После фильтра запрос получает центральный сервлет.",
+        "Далее выбирается метод по маршруту.",
+        "Для вызова нужны подготовленные аргументы.",
+        "После выполнения метода можно записать его результат."
+      ],
+      "hints": [
+        "Запрос может остановиться до контроллера при выборе маршрута или разборе тела."
+      ],
+      "reading": {
+        "book": "Spring MVC",
+        "chapter": "Processing Sequence",
+        "author": "Spring",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-servlet/sequence.html",
+        "takeaway": "Запрос может остановиться до контроллера при выборе маршрута или разборе тела."
+      },
+      "springLab": true
+    },
+    {
+      "id": "spring-mvc-dto",
+      "topic": "Путь HTTP-запроса",
+      "title": "DTO, преобразование JSON и валидация",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Сломанная фигурная скобка и место Z9 дают одинаковый HTTP-статус. В какой момент касса замечает каждую ошибку?",
+      "theory": [
+        {
+          "title": "Сначала прочитай сообщение",
+          "text": "При Content-Type: application/json конвертер с Jackson пытается собрать объект Request. Если закрывающая скобка потерялась, разобрать JSON нельзя. В кассе обработчик HttpMessageNotReadableException вернёт 400 с кодом INVALID_JSON."
+        },
+        {
+          "title": "Затем проверь значения",
+          "text": "Тело {\"seat\":\"Z9\"} читается успешно. На аргументе стоит @Valid, а @Pattern разрешает A1 или A2. Bean Validation отклонит Z9 до вызова сервиса. В лаборатории отправь оба варианта, затем отправь корректный A1.",
+          "code": "record Request(@NotBlank @Pattern(regexp = \"A[12]\") String seat) {}\n\ncreate(@Valid @RequestBody Request request)",
+          "diagram": [
+            "JSON",
+            "Объект Request",
+            "Проверка полей",
+            "BookingService"
+          ]
+        }
+      ],
+      "task": "Клиент отправил корректный JSON с местом Z9 в эту кассу. Какой результат должен увидеть тест?",
+      "options": [
+        "201 и вызов reserve",
+        "400 / INVALID_SEAT, сервис не вызван",
+        "400 / INVALID_JSON, сервис не вызван"
+      ],
+      "answer": 1,
+      "feedback": [
+        "Место не прошло ограничение Pattern.",
+        "Да. Объект создан, а проверка значения остановила вызов.",
+        "JSON синтаксически корректен. Ошибка относится к полю."
+      ],
+      "explanation": "Да. Объект создан, а проверка значения остановила вызов.",
+      "hints": [
+        "Различай чтение тела, валидацию DTO и проверку бизнес-правил."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "DTO, преобразование JSON и валидация",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-methods/requestbody.html",
+        "takeaway": "Различай чтение тела, валидацию DTO и проверку бизнес-правил."
+      },
+      "springLab": true
+    },
+    {
+      "id": "spring-mvc-errors",
+      "topic": "Путь HTTP-запроса",
+      "title": "Маппинг исключений в согласованный контракт ошибок",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Два корректных запроса на одно кресло могут получить разные ответы. Как сохранить понятный контракт для клиента?",
+      "theory": [
+        {
+          "title": "Смысл ошибки знает сервис",
+          "text": "Сервис пытается добавить A1 в журнал. Возвращённое false указывает на уже занятое место. Тогда сервис бросает SeatTaken. В прикладном правиле не нужны ни JSON, ни статус HTTP."
+        },
+        {
+          "title": "Преобразуй ошибку на границе",
+          "text": "@RestControllerAdvice собирает правила ответа для контроллеров. Метод с @ExceptionHandler ловит конкретный тип ошибки и возвращает DTO. По коду SEAT_TAKEN приложение покупателя может обновить выбор кресел. Проверяй и статус, и значение code.",
+          "code": "@ExceptionHandler(BookingService.SeatTaken.class)\n@ResponseStatus(HttpStatus.CONFLICT)\nProblem conflict() { return new Problem(\"SEAT_TAKEN\"); }"
+        }
+      ],
+      "task": "В пустом учебном зале успешно заняли A2, затем в этой же сессии опять отправили тот же POST. Какой ответ обещает именно эта Spring-касса?",
+      "options": [
+        "409 и SEAT_TAKEN",
+        "400 и INVALID_SEAT",
+        "201 и новая бронь"
+      ],
+      "answer": 0,
+      "feedback": [
+        "Да. Здесь повтор — новая попытка занять кресло. Ключ идемпотентности из предыдущего блока в эту кассу не входит.",
+        "A2 допустимо по формату. Конфликт возник при изменении состояния.",
+        "Журнал в пределах сессии уже содержит A2."
+      ],
+      "explanation": "Да. Здесь повтор — новая попытка занять кресло. Ключ идемпотентности из предыдущего блока в эту кассу не входит.",
+      "hints": [
+        "Выдели ожидаемые доменные ошибки и задай для каждой стабильную реакцию HTTP-клиента."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "Маппинг исключений в согласованный контракт ошибок",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-exceptionhandler.html",
+        "takeaway": "Выдели ожидаемые доменные ошибки и задай для каждой стабильную реакцию HTTP-клиента."
+      },
+      "springLab": true
+    },
+    {
+      "id": "spring-mvc-service",
+      "topic": "Путь HTTP-запроса",
+      "title": "От метода контроллера до прикладного сервиса",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Касса в браузере и будущий бот должны одинаково решать, можно ли занять место. Где держать общее правило?",
+      "theory": [
+        {
+          "title": "Раздели три ответственности",
+          "text": "Контроллер принимает Request и формирует 201 с Location. Сервис принимает решение о брони и выбирает, когда выбросить SeatTaken. Журнал выполняет атомарное добавление. Для нового транспорта меняется входной адаптер, а оба клиента вызывают один сервис.",
+          "code": "var booking = service.reserve(request.seat());\nreturn ResponseEntity.created(URI.create(\"/bookings/\" + booking.seat())).body(booking);"
+        },
+        {
+          "title": "Не разделяй проверку и запись",
+          "text": "Два запроса могут одновременно увидеть свободное кресло. Если сначала проверить contains, а затем независимо сделать add, оба могут сообщить об успехе. В одном журнале ConcurrentHashMap.newKeySet().add возвращает true только тому, кто впервые добавил значение. Для нескольких JVM и общего зала нужна единая точка принятия решения, например ограничение в PostgreSQL.",
+          "diagram": [
+            "DTO",
+            "Правило reserve",
+            "Атомарный claim",
+            "Результат или конфликт"
+          ]
+        }
+      ],
+      "task": "Как дать двум входам одинаковую защиту от повторной продажи?",
+      "options": [
+        "Продублировать contains в каждом контроллере",
+        "Синхронизировать кнопку в браузере",
+        "Передать решение общему сервису, проверяя результат атомарной записи"
+      ],
+      "answer": 2,
+      "feedback": [
+        "Раздельные проверки не устраняют гонку между входами.",
+        "Другой клиент всё равно может отправить запрос.",
+        "Оба входа опираются на один результат записи."
+      ],
+      "explanation": "Оба входа опираются на один результат записи.",
+      "hints": [
+        "На границе HTTP возвращай представление результата. Общую операцию приложения можно вызвать из разных транспортов."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "От метода контроллера до прикладного сервиса",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-methods/responseentity.html",
+        "takeaway": "На границе HTTP возвращай представление результата. Общую операцию приложения можно вызвать из разных транспортов."
+      },
+      "springLab": true
+    },
+    {
+      "id": "spring-mockmvc",
+      "topic": "Проверяем сервис",
+      "title": "Тест контроллера в MockMvc",
+      "kind": "junit",
+      "minutes": 28,
+      "lead": "Контроллер однажды стал отвечать 200 вместо 201. Как написать тест, который это поймает без открытия сетевого порта?",
+      "theory": [
+        {
+          "title": "Собери запрос в памяти",
+          "text": "MockMvc передаёт тестовый запрос через инфраструктуру Spring MVC. В standaloneSetup мы сами выбираем контроллер. Это удобно для узкой проверки маппинга, статуса, заголовков и тела. Чтобы проверить настройки настоящего контекста MVC, загрузи соответствующий срез.",
+          "code": "var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();"
+        },
+        {
+          "title": "Проверь наблюдаемый контракт",
+          "text": "Клиент ждёт 201 и Location, чтобы перейти к новой брони. Успешный вызов perform сам по себе не проверяет эти обещания. Добавь отдельную проверку для каждого, затем отправь тест на оценку.",
+          "diagram": [
+            "Подготовь MockMvc",
+            "Вызови POST",
+            "Проверь статус",
+            "Проверь Location"
+          ]
+        }
+      ],
+      "task": "Этот небольшой контроллер всегда создаёт бронь A1. Допиши MockMvc-тест для POST /bookings. По контракту клиент получает 201 и Location /bookings/A1. Тест должен упасть, если нарушится любое из этих двух обещаний.",
+      "hints": [
+        "perform возвращает ResultActions.",
+        "К result можно несколько раз применить andExpect."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "Тест контроллера в MockMvc",
+        "url": "https://docs.spring.io/spring-framework/reference/testing/mockmvc.html",
+        "takeaway": "Проверяй те свойства HTTP-ответа, от которых зависит поведение клиента."
+      },
+      "subject": "import org.springframework.web.bind.annotation.*;\nimport org.springframework.http.ResponseEntity;\nimport java.net.URI;\n\n@RestController\npublic class TicketOffice {\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<Void> reserve() {\n        return ResponseEntity.created(URI.create(\"/bookings/A1\")).build();\n    }\n}",
+      "starter": "import org.junit.jupiter.api.Test;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void bookingContract() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        var result = mvc.perform(post(\"/bookings\"));\n        // Проверь статус и заголовок.\n    }\n}",
+      "solution": "import org.junit.jupiter.api.Test;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void bookingContract() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        var result = mvc.perform(post(\"/bookings\"));\n        result.andExpect(status().isCreated());\n        result.andExpect(header().string(\"Location\", \"/bookings/A1\"));\n    }\n}",
+      "springMvc": true,
+      "mutants": [
+        {
+          "name": "Статус созданного ресурса",
+          "source": "import org.springframework.web.bind.annotation.*;\nimport org.springframework.http.ResponseEntity;\nimport java.net.URI;\n\n@RestController\npublic class TicketOffice {\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<Void> reserve() {\n        return ResponseEntity.ok().location(URI.create(\"/bookings/A1\")).build();\n    }\n}",
+          "feedback": "Один Location не гарантирует 201. Сравни статус."
+        },
+        {
+          "name": "Адрес созданной брони",
+          "source": "import org.springframework.web.bind.annotation.*;\nimport org.springframework.http.ResponseEntity;\nimport java.net.URI;\n\n@RestController\npublic class TicketOffice {\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<Void> reserve() {\n        return ResponseEntity.created(URI.create(\"/bookings/A2\")).build();\n    }\n}",
+          "feedback": "Проверь точное значение Location, включая номер места."
+        }
+      ],
+      "attachment": {
+        "url": "/assets/ticketflow-spring-lab.zip",
+        "label": "Скачать Maven-проект и задания"
+      }
+    },
+    {
+      "id": "spring-test-slice",
+      "topic": "Проверяем сервис",
+      "title": "Чем тест среза отличается от полного контекста",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Тест с подменённым сервисом зелёный, а приложение не стартует. Как такое возможно?",
+      "theory": [
+        {
+          "title": "Срез MVC",
+          "text": "@WebMvcTest(BookingController.class) загружает MVC-инфраструктуру и относящиеся к ней компоненты. В проекте @MockitoBean предоставляет тестовую реализацию BookingService. Так можно проверить 400 на Z9 и verifyNoInteractions(service), даже если реальный граф зависимостей сервиса ещё не собран."
+        },
+        {
+          "title": "Полный контекст",
+          "text": "@SpringBootTest собирает приложение с реальной конфигурацией. По умолчанию Boot использует имитацию веб-окружения. С @AutoConfigureMockMvc можно послать тестовый запрос через MVC в полном контексте. Чтобы проверить ещё и сетевой обмен через сервер, выбери RANDOM_PORT.",
+          "diagram": [
+            "Срез MVC с подменой",
+            "Полный контекст с MockMvc",
+            "Сервер на случайном порту"
+          ]
+        }
+      ],
+      "task": "Нужно проверить, что DTO с Z9 возвращает 400 и сервис вообще не вызывается. Какой тест точнее проверяет это требование?",
+      "options": [
+        "Только unit-тест метода reserve(\"Z9\")",
+        "@WebMvcTest с MockMvc и проверкой отсутствия вызова сервиса",
+        "Только проверка доступности порта"
+      ],
+      "answer": 1,
+      "feedback": [
+        "Прямой вызов сервиса пропускает преобразование тела и валидацию MVC.",
+        "Да. Наблюдаем и ответ MVC, и границу между контроллером и сервисом.",
+        "Открытый порт ничего не говорит об обработке DTO."
+      ],
+      "explanation": "Да. Наблюдаем и ответ MVC, и границу между контроллером и сервисом.",
+      "hints": [
+        "Выбирай объём теста по неисправности, которую он должен обнаружить."
+      ],
+      "reading": {
+        "book": "Spring Boot 3.5",
+        "author": "Spring",
+        "chapter": "Чем тест среза отличается от полного контекста",
+        "url": "https://docs.spring.io/spring-boot/3.5/reference/testing/spring-boot-applications.html",
+        "takeaway": "Выбирай объём теста по неисправности, которую он должен обнаружить."
+      }
+    },
+    {
+      "id": "spring-test-real-port",
+      "topic": "Проверяем сервис",
+      "title": "Интеграционный тест с реальным портом и JSON",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "Как доказать, что сериализация, cookie сессии и встроенный сервер работают вместе?",
+      "theory": [
+        {
+          "title": "Разреши ОС выбрать свободный порт",
+          "text": "В BookingHttpTest используется @SpringBootTest(webEnvironment = RANDOM_PORT). Boot запускает сервер, а @LocalServerPort даёт фактический порт. Клиент отправляет HTTP-запросы через сокет. Сеть и тест выполняются в разных потоках.",
+          "code": "@LocalServerPort int port;\nvar uri = URI.create(\"http://127.0.0.1:\" + port + \"/bookings\");"
+        },
+        {
+          "title": "Сохрани сессию между шагами",
+          "text": "В проекте HttpClient использует CookieManager. После первого POST тест читает бронь по Location, сравнивает содержимое JSON и повторяет POST с тем же клиентом. Если создать другой зал без cookie, повтор может получить 201. В рабочем приложении с БД продумай изоляцию и очистку тестовых данных. Транзакция тестового потока не охватывает запись серверного потока.",
+          "diagram": [
+            "POST → 201",
+            "Сохранить cookie",
+            "GET Location → 200",
+            "POST → 409"
+          ]
+        }
+      ],
+      "task": "Два клиента без общего хранилища cookie независимо получили 201 на A1. Что изменить, чтобы проверить конфликт именно в этой лаборатории?",
+      "options": [
+        "Использовать один клиент с CookieManager для обеих попыток",
+        "Заменить RANDOM_PORT на фиксированный 8080",
+        "Увеличить паузу между запросами"
+      ],
+      "answer": 0,
+      "feedback": [
+        "Оба запроса попадут в тот же журнал сессии.",
+        "Номер порта не объединяет две HTTP-сессии.",
+        "Ожидание не вернёт потерянную cookie."
+      ],
+      "explanation": "Оба запроса попадут в тот же журнал сессии.",
+      "hints": [
+        "Проверяй последовательность так, как её выполняет настоящий клиент, включая состояние между запросами."
+      ],
+      "reading": {
+        "book": "Spring Boot 3.5",
+        "author": "Spring",
+        "chapter": "Интеграционный тест с реальным портом и JSON",
+        "url": "https://docs.spring.io/spring-boot/3.5/reference/testing/spring-boot-applications.html",
+        "takeaway": "Проверяй последовательность так, как её выполняет настоящий клиент, включая состояние между запросами."
+      },
+      "springLab": true,
+      "attachment": {
+        "url": "/assets/ticketflow-spring-lab.zip",
+        "label": "Скачать Maven-проект и задания"
+      }
+    },
+    {
+      "id": "spring-boot-diagnosis",
+      "topic": "Проверяем сервис",
+      "title": "Диагностика старта приложения по отчёту автоконфигурации",
+      "kind": "choice",
+      "minutes": 18,
+      "lead": "После добавления нового модуля касса перестала стартовать. Как найти первый факт, который объясняет сбой?",
+      "theory": [
+        {
+          "title": "Раздели симптом и причину",
+          "text": "Прочитай цепочку исключений. Несозданный контроллер может быть следствием того, что Spring не смог собрать его сервис. Запиши тип зависимости, точку внедрения и конкретную причину. Если в сообщении названы два подходящих бина, это уже точная гипотеза о выборе кандидата.",
+          "code": "UnsatisfiedDependencyException: ... festivalDesk\nCaused by: NoUniqueBeanDefinitionException: ... PricePolicy\nexpected single matching bean but found 2: standardPrice, festivalPrice"
+        },
+        {
+          "title": "Сопоставь данные с условиями",
+          "text": "Запусти JAR с --debug. В отчёте условий найди конкретную автоконфигурацию, которая предоставляет политику, и посмотри, почему сработало её условие. Отрицательные совпадения обычны: Boot рассматривает и конфигурации для библиотек, которых здесь нет. Для собственных бинов проверь сканирование и @Bean-методы. В учебном профиле diagnosis два кандидата создаёт DiagnosisConfig. Найди их имена в сообщении о сбое, открой этот класс и добавь @Qualifier(\"festivalPrice\") к параметру festivalDesk. Повторный запуск подтвердит, что контекст собирается.",
+          "code": "java -jar target/spring-lab-1.0.jar --spring.profiles.active=diagnosis --server.port=0 --debug"
+        },
+        {
+          "title": "Подтверди исправление",
+          "text": "Выбери политику по требованию бизнеса через @Qualifier либо убери лишнее определение. После исправления проверь полный старт и реальный запрос. В скачиваемом проекте собери JAR, допиши тест конфликта и проведи бронь через запущенную кассу.",
+          "diagram": [
+            "Причина в исключении",
+            "Найти определения",
+            "Уточнить выбор",
+            "Запустить контекст",
+            "Проверить POST"
+          ]
+        }
+      ],
+      "task": "В расширенной кассе найдено два PricePolicy. По требованиям festivalPrice нужна только сервису фестивалей, standardPrice остаётся для остальных. Какое изменение и какая проверка подтверждают исправление?",
+      "options": [
+        "Увеличить время старта и повторить запрос",
+        "Поставить @Primary на festivalPrice и проверить только MVC с подменой",
+        "В фестивальном сервисе явно выбрать festivalPrice, сохранить выбор standardPrice для остальных и проверить полный контекст с обоими потребителями"
+      ],
+      "answer": 2,
+      "feedback": [
+        "Ожидание не устраняет неоднозначность типов.",
+        "Глобальное предпочтение изменит выбор и для других клиентов. MVC-срез с подменой может этого не заметить.",
+        "Да. Укажи локальный qualifier, назначь явный выбор или primary для остальных и проверь их фактическое поведение."
+      ],
+      "explanation": "Да. Укажи локальный qualifier, назначь явный выбор или primary для остальных и проверь их фактическое поведение.",
+      "hints": [
+        "Отчёт условий объясняет решения автоконфигурации. Первопричина исключения показывает, что именно помешало старту."
+      ],
+      "reading": {
+        "book": "Spring Boot 3.5",
+        "author": "Spring",
+        "chapter": "Диагностика старта приложения по отчёту автоконфигурации",
+        "url": "https://docs.spring.io/spring-boot/3.5/reference/using/auto-configuration.html",
+        "takeaway": "Отчёт условий объясняет решения автоконфигурации. Первопричина исключения показывает, что именно помешало старту."
+      },
+      "attachment": {
+        "url": "/assets/ticketflow-spring-lab.zip",
+        "label": "Скачать Maven-проект и задания"
+      }
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+.sre-signals .sre-evidence {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--paper);
+}
+.sre-signals h4 { margin: 0; font-size: 1rem; }
+.sre-signals .sre-bars {
+  margin: 0.9rem 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.sre-signals .sre-minute {
+  display: grid;
+  align-items: center;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: 0.6rem;
+  margin: 0.5rem 0;
+}
+.sre-signals .sre-track {
+  display: block;
+  height: 0.65rem;
+  border-radius: 0.2rem;
+  background: #e9e6f2;
+}
+.sre-signals .sre-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #7158ad;
+}
+.sre-signals .sre-span { margin: 0.65rem 0; }
+.sre-signals .sre-span > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+.sre-signals .sre-span-wait i { background: #ac5b19; }
+.sre-signals .sre-span-sql i { background: #287b69; }
+.sre-signals .sre-record {
+  white-space: pre-wrap;
+  background: #302e42;
+  color: #f2efff;
+  border-radius: 0.4rem;
+  padding: 0.8rem;
+}
+.sre-signals .sre-record, .sre-signals .sre-id {
+  overflow-wrap: anywhere;
+  font: 0.88rem/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+:root[data-theme="dark"] .sre-signals .sre-track { background: var(--line); }
+:root[data-theme="dark"] .sre-signals .sre-track i { background: var(--purple); }
+:root[data-theme="dark"] .sre-signals .sre-span-wait i { background: #f2ad70; }
+:root[data-theme="dark"] .sre-signals .sre-span-sql i { background: var(--green); }

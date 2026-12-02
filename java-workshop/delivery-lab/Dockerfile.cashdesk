@@ -1,0 +1,18 @@
+FROM eclipse-temurin:21-jdk-noble AS build
+WORKDIR /src
+COPY cashdesk/CashDesk.java .
+RUN mkdir /classes && javac --release 21 -d /classes CashDesk.java
+ARG RELEASE_VERSION
+ARG DELIVERY_REVISION=working-tree
+RUN printf 'version=%s\nrevision=%s\n' "$RELEASE_VERSION" "$DELIVERY_REVISION" > /classes/release.properties \
+    && jar --create --file /cashdesk.jar --main-class CashDesk --date=2024-01-01T00:00:00Z -C /classes .
+
+FROM eclipse-temurin:21-jre-noble
+WORKDIR /app
+ARG RELEASE_VERSION
+ARG DELIVERY_REVISION=working-tree
+LABEL org.opencontainers.image.version=$RELEASE_VERSION \
+      org.opencontainers.image.revision=$DELIVERY_REVISION
+COPY --from=build /cashdesk.jar .
+USER 10001:10001
+ENTRYPOINT ["java","-XX:ActiveProcessorCount=1","-Xmx42m","-jar","/app/cashdesk.jar"]

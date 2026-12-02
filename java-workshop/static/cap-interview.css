@@ -1,0 +1,15 @@
+.cap-interview fieldset { min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
+.cap-interview legend { padding: 0 0 6px; font-weight: 650; }
+.cap-questions { display: grid; gap: 6px; }
+.cap-questions button { justify-content: flex-start; white-space: normal; text-align: left; height: auto; }
+.cap-questions [aria-pressed=true] { border-color: #725295; background: #eee7f6; color: #39294c; }
+.cap-answer:not(:empty) { display: grid; gap: 10px; margin-top: 14px; padding: 14px; border-inline-start: 4px solid #627e71; background: var(--paper,white); border-radius: 6px; }
+.cap-answer h4 { margin: 0; font-size: 1rem; }
+.cap-answer p { margin: 3px 0 0; }
+
+:root[data-theme="dark"] .cap-questions [aria-pressed=true] {
+  border-color: var(--purple);
+  background: var(--lilac);
+  color: var(--deep);
+}
+:root[data-theme="dark"] .cap-answer:not(:empty) { border-color: var(--green); }

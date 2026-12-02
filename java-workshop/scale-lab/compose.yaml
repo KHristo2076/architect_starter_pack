@@ -1,0 +1,67 @@
+services:
+  scale-primary:
+    image: postgres:17
+    entrypoint: ["/bin/sh", "-ec", 'export POSTGRES_PASSWORD=$$(head -c 36 /dev/urandom | base64); exec docker-entrypoint.sh "$$@"', "bootstrap"]
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30", "-c", "wal_level=replica", "-c", "wal_keep_size=64MB"]
+    environment:
+      POSTGRES_DB: scale
+      POSTGRES_INITDB_ARGS: "--auth-local=peer --auth-host=scram-sha-256"
+    networks: [scale-store]
+    volumes:
+      - scale-catalog:/var/lib/postgresql/data
+      - ./db/01-catalog.sql:/docker-entrypoint-initdb.d/01-catalog.sql:ro
+      - ./db/02-replication.sh:/docker-entrypoint-initdb.d/02-replication.sh:ro
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=local_scale_demo psql -h 127.0.0.1 -U scale_app -d scale -Atc 'SELECT stock FROM catalog LIMIT 1'"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+    restart: always
+
+  scale-standby:
+    image: postgres:17
+    user: postgres
+    entrypoint: ["/bin/sh", "/opt/lab/start-standby.sh"]
+    command: ["-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    networks: [scale-store]
+    depends_on:
+      scale-primary: {condition: service_healthy, restart: true}
+    tmpfs:
+      - /var/lib/postgresql/data:rw,uid=999,gid=999,mode=0700,size=384m
+    volumes:
+      - ./db/start-standby.sh:/opt/lab/start-standby.sh:ro
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=local_scale_demo psql -h 127.0.0.1 -U scale_app -d scale -Atc 'SELECT pg_is_in_recovery() FROM catalog LIMIT 1' | grep -qx t"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+    restart: always
+
+  scale-lab:
+    build: .
+    environment:
+      DB_USER: scale_app
+      DB_PASSWORD: local_scale_demo
+    ports: ["127.0.0.1:${TICKETFLOW_SCALE_PORT:-18772}:8080"]
+    networks: [default, scale-store]
+    depends_on:
+      scale-primary: {condition: service_healthy}
+      scale-standby: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; echo -ne 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q 200"]
+      interval: 8s
+      timeout: 3s
+      retries: 10
+    restart: always
+
+networks:
+  scale-store: {internal: true}
+volumes:
+  scale-catalog:

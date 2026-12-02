@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f8f8fb" />
+    <meta name="color-scheme" content="light dark" />
+    <script src="/theme.js"></script>
+    <title>Моё обучение · Байткласс</title>
+    <link rel="icon" href="/assets/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/theme-toggle.css" />
+    <link rel="stylesheet" href="/first-run.css" />
+    <link rel="stylesheet" href="/http-lab.css" />
+    <link rel="stylesheet" href="/postgres-lab.css" />
+    <script defer src="/postgres-lab.js"></script>
+    <script defer src="/http-lab.js"></script>
+    <script defer src="/first-run.js"></script>
+    <link rel="stylesheet" href="/architecture.css" />
+    <script defer src="/stampede-model.js"></script>
+    <script defer src="/perf-model.js"></script>
+    <link rel="stylesheet" href="/sre-signals.css" />
+    <script defer src="/sre-signals.js"></script>
+    <link rel="stylesheet" href="/delivery-model.css" />
+    <script defer src="/delivery-model.js"></script>
+    <link rel="stylesheet" href="/cap-interview.css" />
+    <script defer src="/cap-interview.js"></script>
+    <script defer src="/shard-load.js"></script>
+    <script defer src="/booking-timer.js"></script>
+    <script defer src="/group-model.js"></script>
+    <script defer src="/retry-chart.js"></script>
+    <script defer src="/architecture.js"></script>
+    <link rel="stylesheet" href="/masters.css" />
+    <script defer src="/masters.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">К содержанию</a>
+    <div id="shell">
+      <aside id="sidebar" aria-label="Меню курса"></aside>
+      <div class="workspace">
+        <header class="topbar">
+          <button
+            id="menu-toggle"
+            type="button"
+            aria-expanded="false"
+            aria-controls="sidebar"
+            aria-label="Открыть меню"
+          ></button>
+          <div class="crumb" id="crumb">Личный кабинет</div>
+          <div class="topbar-actions">
+            <div class="local-status"><span></span>Личный кабинет</div>
+            <button id="theme-toggle" type="button" aria-label="Тёмная тема" aria-pressed="false">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 13.1A8.9 8.9 0 0 1 10.9 3.2a9 9 0 1 0 9.9 9.9Z"/></svg>
+              <span class="theme-label">Тёмная тема</span>
+              <span class="theme-track" aria-hidden="true"></span>
+            </button>
+          </div>
+        </header>
+        <main id="main" tabindex="-1">
+          <p role="status">Загружаем курс…</p>
+        </main>
+      </div>
+      <button
+        id="shade"
+        hidden
+        type="button"
+        aria-label="Закрыть меню"
+      ></button>
+    </div>
+    <noscript
+      >Для редактора кода и сохранения результатов включи JavaScript в
+      браузере.</noscript
+    >
+  </body>
+</html>

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TicketFlow · Журнал продаж Kafka</title><link rel="stylesheet" href="/lab.css"><script defer src="/ui.js"></script></head>
+<body><main><h1>Путь одной продажи</h1>
+<p>Проведи продажу на 125 ₽ из кассы в бухгалтерию. После каждого шага сравни очередь отправки, позиции в Kafka и выручку. Кнопки управляют одним личным журналом.</p>
+<div class="metrics"><div><small>Продаж в БД</small><strong id="sales">…</strong></div><div><small>В outbox</small><strong id="pending">…</strong></div><div><small>Учтено событий</small><strong id="processed">…</strong></div><div><small>Выручка</small><strong id="total">…</strong></div></div>
+<section><h2>Касса и outbox</h2><p>Касса сохраняет продажу и событие в БД. Отправитель берёт самую старую неотправленную строку.</p>
+<label>Ключ заказа <input id="order" value="order-17" maxlength="12" pattern="order-[0-9]{1,6}"></label>
+<div class="buttons"><button data-act="sale">Создать продажу</button><button data-act="publish">Опубликовать из outbox</button></div>
+<details><summary>Опыты с отправкой</summary><div class="buttons"><button data-act="publish-stop">Опубликовать и остановиться до отметки sent</button><button data-act="future">Создать событие версии 9</button></div></details></section>
+<section><h2>Партиции ticketflow.sales</h2><p>Конец — позиция следующей записи. Checkpoint — откуда бухгалтерия продолжит чтение. Lag показывает расстояние между этими позициями.</p>
+<div id="parts" class="parts"></div><button data-act="state">Обновить позиции</button></section>
+<section><h2>Бухгалтерия</h2><label>Партиция для обработки <select id="partition"><option>0</option><option>1</option><option>2</option></select></label>
+<div class="buttons"><button data-act="consume">Обработать следующую запись</button><button data-act="consume-stop">Обработать и остановиться до commit offset</button></div>
+<details><summary>История и карантин</summary><p>Чтение по адресу сохраняет рабочий checkpoint. Неподдерживаемую версию можно отправить в отдельный топик.</p>
+<label>Offset для просмотра <input type="number" id="offset" value="0" min="0"></label><div class="buttons"><button data-act="inspect">Прочитать по offset</button><button data-act="quarantine">Перенести следующую ошибочную запись в карантин</button><button data-act="inspect-dlq">Прочитать карантин по offset</button></div>
+<p id="dlq"></p><button id="recover" data-act="recover" hidden>Продолжить с начала доступной истории</button></details></section>
+<section aria-live="polite"><h2>Результат шага</h2><p id="message">Загружаем состояние…</p><pre id="result"></pre></section></main></body></html>

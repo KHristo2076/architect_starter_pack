@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TicketFlow · Лаборатория gRPC</title><link rel="stylesheet" href="/lab.css"><script defer src="/ui.js"></script></head>
+<body><main><h1>Сколько стоит кресло?</h1>
+<p>Браузер передаёт задание кассе. Касса вызывает Pricing по gRPC. Ниже появятся сообщения и статус этого вызова.</p>
+<div class="path" aria-label="Путь запроса"><b>Браузер</b><span>HTTP →</span><b>Касса · Java</b><span>gRPC →</span><b>Pricing · Java</b></div>
+<form><label>Эксперимент<select id="mode">
+<option value="quote">Получить цену · unary</option><option value="deadline">Дедлайн медленного запроса</option>
+<option value="legacy">Старый клиент и новая цена</option><option value="stream">Поток свободных мест</option>
+<option value="retry">Повтор фиксации цены</option><option value="rest">Цена через REST-фасад</option></select></label>
+<p id="guide"></p><div class="inputs">
+<label id="seat-field">Кресло<select id="seat"><option>A1</option><option>B2</option><option>Z9</option></select></label>
+<label id="delay-field">Задержка сервера, мс<input id="delay" type="number" min="0" max="1000" value="0" required></label>
+<label id="budget-field">Дедлайн кассы, мс<input id="deadline" type="number" min="20" max="5000" value="3000" required></label></div>
+<button type="submit">Отправить вызов</button></form>
+<h2>Журнал вызова</h2><ol id="log" aria-live="polite"></ol><p id="status" role="status">Ждём первый вызов.</p>
+</main></body></html>

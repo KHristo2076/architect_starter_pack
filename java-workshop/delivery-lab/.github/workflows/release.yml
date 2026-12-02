@@ -1,0 +1,37 @@
+name: Проверить выпуск кассы
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Состояние кандидата
+        required: true
+        default: healthy
+        type: choice
+        options:
+          - healthy
+          - regression
+          - unready
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Получить коммит
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Собрать и проверить выпуск
+        env:
+          CANDIDATE_PROFILE: ${{ inputs.profile }}
+        run: python3 pipeline.py --profile "$CANDIDATE_PROFILE" --output "$RUNNER_TEMP/ticketflow-release"
+      - name: Сохранить проверенный образ и протокол
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ticketflow-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ticketflow-release/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Последнее место · Лаборатория данных</title>
+  <link rel="stylesheet" href="/lab.css">
+  <script defer src="/ui.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Последнее место</h1>
+      <p>В кассе остался один билет за 125 ₽. Покупатель открывает каталог, другой успевает купить билет. Посмотри, какую картину покажет каждый источник.</p>
+    </header>
+    <form id="experiment">
+      <div class="field">
+        <label for="scenario">Опыт</label>
+        <select id="scenario" aria-describedby="description">
+          <option value="cache">Пять чтений одной карточки</option>
+          <option value="stale">Два покупателя и одно место</option>
+          <option value="replica">Реплика отстаёт после записи</option>
+          <option value="pruning">Поиск в секциях истории</option>
+        </select>
+      </div>
+      <button class="primary" id="run" type="submit">Запустить опыт</button>
+      <p id="description"></p>
+    </form>
+    <p id="status" role="status"></p>
+
+    <section class="panel" aria-labelledby="stores-title">
+      <div class="panel-heading">
+        <h2 id="stores-title">Где лежат данные</h2>
+        <span id="counter" hidden></span>
+      </div>
+      <div class="stores">
+        <article class="store" id="card-cache">
+          <div class="store-title"><span class="symbol cache" aria-hidden="true"></span><h3>Кэш</h3></div>
+          <p id="value-cache">Хранит готовую карточку для следующего чтения.</p>
+          <strong class="active-label" hidden>Источник шага</strong>
+        </article>
+        <article class="store" id="card-primary">
+          <div class="store-title"><span class="symbol db" aria-hidden="true"></span><h3>Основная база</h3></div>
+          <p id="value-primary">Проверяет остаток и записывает результат продажи.</p>
+          <strong class="active-label" hidden>Источник шага</strong>
+        </article>
+        <article class="store" id="card-standby">
+          <div class="store-title"><span class="symbol db replica" aria-hidden="true"></span><h3>Реплика</h3></div>
+          <p id="value-standby">Применяет записи журнала изменений основной базы.</p>
+          <strong class="active-label" hidden>Источник шага</strong>
+        </article>
+      </div>
+      <div id="trace" hidden>
+        <div class="step" aria-live="polite" aria-atomic="true">
+          <h3 id="step-title"></h3>
+          <p id="step-detail"></p>
+        </div>
+        <nav aria-label="Перелистывание выполненных шагов">
+          <button type="button" id="prev">Назад</button>
+          <button type="button" id="next">Следующий шаг</button>
+        </nav>
+      </div>
+    </section>
+
+    <section class="panel" id="summary" aria-labelledby="summary-title" hidden>
+      <h2 id="summary-title">Итог опыта</h2>
+      <dl class="metrics">
+        <div><dt>Чтений каталога</dt><dd id="reads"></dd></div>
+        <div><dt>Попаданий в кэш</dt><dd id="hits"></dd></div>
+        <div><dt>Попыток покупки</dt><dd id="attempts"></dd></div>
+        <div><dt>Продано мест</dt><dd id="sold"></dd></div>
+      </dl>
+      <details id="plan" hidden>
+        <summary>Планы PostgreSQL · EXPLAIN</summary>
+        <pre tabindex="0" id="plan-text" aria-label="Вывод EXPLAIN"></pre>
+      </details>
+    </section>
+  </main>
+</body>
+</html>
