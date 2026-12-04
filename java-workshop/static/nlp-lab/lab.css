@@ -1,0 +1,19 @@
+.at-field { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin: .7rem 0; }
+.at-field input[type=text], .at-field input:not([type]) {
+  color: var(--ink); background: var(--field); border: 1px solid var(--field-line);
+  border-radius: 8px; padding: .6rem .8rem; font: inherit; min-width: 0; max-width: 100%; flex: 1;
+}
+.at-field input[type=range], .at-rank progress { accent-color: var(--purple); }
+.at-lab h2 { margin: 1.2rem 0 .55rem; }
+.at-note, #at-status { font-size: .9rem; color: var(--sub); line-height: 1.45; margin-bottom: 12px; }
+.at-scroll { overflow-x: auto; }
+.at-scroll table { width: 100%; border-collapse: separate; border-spacing: 3px; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.at-scroll td, .at-scroll th { padding: .4rem; text-align: center; }
+.at-scroll td { background: color-mix(in srgb, var(--purple) var(--weight), var(--bg)); border-radius: 5px; }
+.at-scroll th { color: var(--sub); white-space: nowrap; }
+.at-scroll button { color: var(--ink); font: inherit; padding: .4rem .55rem; border-radius: 5px; border: 1px solid var(--field-line); background: var(--field); cursor: pointer; }
+.at-scroll .at-active button { color: var(--deep); background: var(--lilac); border-color: var(--purple); }
+.at-rank { display: grid; grid-template-columns: minmax(5em,auto) 1fr 5.5em; gap: .6rem; align-items: center; padding: .25rem 0; }
+.at-rank progress { width: 100%; }
+.at-rank span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#at-probs { margin-bottom: 12px; }

@@ -1,0 +1,864 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="theme-color" content="#f8f8fb"><meta name="viewport" content="width=device-width,initial-scale=1"><title>K-Nearest Neighbors and Distances · ML Fundamentals</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ai-ml/reader.css"><script src="/theme.js"></script><main class="source-reader"><nav><a href="/#ai-course/ai-data-ml">Вернуться к курсу</a><a href="/ai-ml/index.html">Оглавление Phase 2</a><button class="btn secondary" id="theme-toggle" type="button" aria-pressed="false">Тёмная тема</button></nav><article lang="en"><h1 id="k-nearest-neighbors-and-distances">K-Nearest Neighbors and Distances</h1><blockquote><p>Store everything. Predict by looking at your neighbors. The simplest algorithm that actually works.</p></blockquote><p><strong>Type:</strong> Build <strong>Languages:</strong> Python, TypeScript <strong>Prerequisites:</strong> Phase 1 (Lesson 14 Norms and Distances) <strong>Time:</strong> ~90 minutes</p><h2 id="learning-objectives">Learning Objectives</h2><ul><li>Implement KNN classification and regression from scratch with configurable K and distance-weighted voting</li><li>Compare L1, L2, cosine, and Minkowski distance metrics and select the appropriate one for a given data type</li><li>Explain the curse of dimensionality and demonstrate why KNN degrades in high-dimensional spaces</li><li>Build a KD-tree for efficient nearest neighbor search and analyze when it outperforms brute-force</li></ul><h2 id="the-problem">The Problem</h2><p>You have a dataset. A new data point arrives. You need to classify it or predict its value. Instead of learning parameters from the data (like linear regression or SVMs), you just find the K training points closest to the new point and let them vote.</p><p>This is K-nearest neighbors. There is no training phase. No parameters to learn. No loss function to minimize. You store the entire training set and compute distances at prediction time.</p><p>It sounds too simple to work. But KNN is surprisingly competitive for many problems, especially with small to medium datasets, and understanding it deeply reveals fundamental concepts: the choice of distance metric (connecting to Phase 1 Lesson 14), the curse of dimensionality, and the difference between lazy and eager learning.</p><p>KNN also shows up everywhere in modern AI, just under different names. Vector databases do KNN search over embeddings. Retrieval-augmented generation (RAG) finds the K nearest document chunks. Recommendation systems find similar users or items. The algorithm is the same. The scale and the data structures are different.</p><h2 id="the-concept">The Concept</h2><h3 id="how-knn-works">How KNN works</h3><p>Given a dataset of labeled points and a new query point:</p><ol type="1"><li>Compute the distance from the query to every point in the dataset</li><li>Sort by distance</li><li>Take the K closest points</li><li>For classification: majority vote among the K neighbors</li><li>For regression: average (or weighted average) of the K neighbors' values</li></ol><pre class="mermaid"><code>graph TD
+    Q[&quot;Query point ?&quot;] --&gt; D[&quot;Compute distances&lt;br&gt;to all training points&quot;]
+    D --&gt; S[&quot;Sort by distance&quot;]
+    S --&gt; K[&quot;Select K nearest&quot;]
+    K --&gt; C{&quot;Classification&lt;br&gt;or Regression?&quot;}
+    C --&gt;|Classification| V[&quot;Majority vote&quot;]
+    C --&gt;|Regression| A[&quot;Average values&quot;]
+    V --&gt; P[&quot;Prediction&quot;]
+    A --&gt; P</code></pre><p>That is the entire algorithm. No fitting. No gradient descent. No epochs.</p><h3 id="choosing-k">Choosing K</h3><p>K is the single hyperparameter. It controls the bias-variance trade-off:</p><table><thead><tr class="header"><th>K</th><th>Behavior</th></tr></thead><tbody><tr class="odd"><td>$K = 1$</td><td>Decision boundary follows every point. Zero training error. High variance. Overfits</td></tr><tr class="even"><td>Small K (3-5)</td><td>Sensitive to local structure. Can capture complex boundaries</td></tr><tr class="odd"><td>Large K</td><td>Smoother boundaries. More robust to noise. May underfit</td></tr><tr class="even"><td>$K = N$</td><td>Predicts the majority class for every point. Maximum bias</td></tr></tbody></table><p>A common starting point is $K = \sqrt{N}$ for a dataset of $N$ points. Use odd K for binary classification to avoid ties.</p><pre class="mermaid"><code>graph LR
+    subgraph &quot;K=1 (overfitting)&quot;
+        A[&quot;Jagged boundary&lt;br&gt;follows every point&quot;]
+    end
+    subgraph &quot;K=15 (good)&quot;
+        B[&quot;Smooth boundary&lt;br&gt;captures true pattern&quot;]
+    end
+    subgraph &quot;K=N (underfitting)&quot;
+        C[&quot;Flat boundary&lt;br&gt;predicts majority class&quot;]
+    end
+    A --&gt;|&quot;increase K&quot;| B --&gt;|&quot;increase K&quot;| C</code></pre><h3 id="distance-metrics">Distance metrics</h3><p>The distance function defines what "near" means. Different metrics produce different neighbors, different predictions.</p><p><strong>L2 (Euclidean)</strong> is the default. Straight-line distance.</p><pre class="math"><code>d(a, b) = \sqrt{\sum_i (a_i - b_i)^2}</code></pre><p>Sensitive to feature scale. Always standardize features before using L2 with KNN.</p><p><strong>L1 (Manhattan)</strong> sums absolute differences. More robust to outliers than L2 because it does not square the differences.</p><pre class="math"><code>d(a, b) = \sum_i \lvert a_i - b_i \rvert</code></pre><p><strong>Cosine distance</strong> measures the angle between vectors, ignoring magnitude. Essential for text and embedding data.</p><pre class="math"><code>d(a, b) = 1 - \frac{a \cdot b}{\lVert a \rVert \, \lVert b \rVert}</code></pre><p><strong>Minkowski</strong> generalizes L1 and L2 with parameter $p$.</p><pre class="math"><code>\begin{aligned}
+&amp; d(a, b) = \left( \sum_i \lvert a_i - b_i \rvert^p \right)^{1/p} \\[6pt]
+&amp; p=1\text{: Manhattan} \\
+&amp; p=2\text{: Euclidean} \\
+&amp; p \to \infty\text{: Chebyshev (max absolute difference)}
+\end{aligned}</code></pre><p>Which metric to use depends on the data:</p><table><thead><tr class="header"><th>Data type</th><th>Best metric</th><th>Why</th></tr></thead><tbody><tr class="odd"><td>Numeric features, similar scale</td><td>L2 (Euclidean)</td><td>Default, works for spatial data</td></tr><tr class="even"><td>Numeric features, outliers</td><td>L1 (Manhattan)</td><td>Robust, does not amplify large differences</td></tr><tr class="odd"><td>Text embeddings</td><td>Cosine</td><td>Magnitude is noise, direction is meaning</td></tr><tr class="even"><td>High-dimensional sparse</td><td>Cosine or L1</td><td>L2 suffers from curse of dimensionality</td></tr><tr class="odd"><td>Mixed types</td><td>Custom distance</td><td>Combine metrics per feature type</td></tr></tbody></table><h3 id="weighted-knn">Weighted KNN</h3><p>Standard KNN gives equal weight to all K neighbors. But a neighbor at distance 0.1 should matter more than one at distance 5.0.</p><p><strong>Distance-weighted KNN</strong> weights each neighbor inversely by distance:</p><pre class="math"><code>\begin{aligned}
+&amp; \text{weight}_i = \frac{1}{\text{distance}_i + \epsilon} \\[6pt]
+&amp; \text{For classification: weighted vote} \\
+&amp; \text{For regression: weighted average} = \frac{\sum_i w_i y_i}{\sum_i w_i}
+\end{aligned}</code></pre><p>The $\epsilon$ prevents division by zero when a query point exactly matches a training point.</p><p>Weighted KNN is less sensitive to the choice of K because distant neighbors contribute very little regardless.</p><h3 id="the-curse-of-dimensionality">The curse of dimensionality</h3><p>KNN performance degrades in high dimensions. This is not a vague concern. It is a mathematical fact.</p><p><strong>Problem 1: distances converge.</strong> As dimensionality increases, the ratio of the maximum distance to the minimum distance approaches 1. All points become equally "far" from the query.</p><pre><code>In d dimensions, for random uniform points:
+
+d=2:    max_dist / min_dist = varies widely
+d=100:  max_dist / min_dist ~ 1.01
+d=1000: max_dist / min_dist ~ 1.001
+
+When all distances are nearly equal, &quot;nearest&quot; is meaningless.</code></pre><p><strong>Problem 2: volume explodes.</strong> To capture K neighbors within a fixed fraction of the data, you need to extend your search radius to cover a much larger fraction of the feature space. The "neighborhood" in high dimensions encompasses most of the space.</p><p><strong>Problem 3: corners dominate.</strong> In a unit hypercube in d dimensions, most of the volume is concentrated near the corners, not the center. A sphere inscribed in the cube contains a vanishing fraction of the volume as d grows.</p><p>Practical consequence: KNN works well up to about 20-50 features. Beyond that, you need dimensionality reduction (PCA, UMAP, t-SNE) before applying KNN, or you need to use tree-based search structures that exploit the data's intrinsic lower dimensionality.</p><h3 id="kd-trees-fast-nearest-neighbor-search">KD-trees: fast nearest neighbor search</h3><p>Brute-force KNN computes the distance from the query to every training point. That is $O(n \cdot d)$ per query. For large datasets, this is too slow.</p><p>A KD-tree recursively partitions the space along feature axes. At each level, it splits along one dimension at the median value.</p><pre class="mermaid"><code>graph TD
+    R[&quot;Split on x1 at 5.0&quot;] --&gt;|&quot;x1 &lt;= 5.0&quot;| L[&quot;Split on x2 at 3.0&quot;]
+    R --&gt;|&quot;x1 &gt; 5.0&quot;| RR[&quot;Split on x2 at 7.0&quot;]
+    L --&gt;|&quot;x2 &lt;= 3.0&quot;| LL[&quot;Leaf: 3 points&quot;]
+    L --&gt;|&quot;x2 &gt; 3.0&quot;| LR[&quot;Leaf: 4 points&quot;]
+    RR --&gt;|&quot;x2 &lt;= 7.0&quot;| RL[&quot;Leaf: 2 points&quot;]
+    RR --&gt;|&quot;x2 &gt; 7.0&quot;| RRR[&quot;Leaf: 5 points&quot;]</code></pre><p>To find the nearest neighbor, traverse the tree to the leaf containing the query, then backtrack and check neighboring partitions only if they could contain closer points.</p><p>Average query time: $O(\log n)$ for low dimensions. But KD-trees degrade to $O(n)$ in high dimensions ($d &gt; 20$) because the backtracking eliminates fewer and fewer branches.</p><h3 id="ball-trees-better-for-moderate-dimensions">Ball trees: better for moderate dimensions</h3><p>Ball trees partition data into nested hyperspheres instead of axis-aligned boxes. Each node defines a ball (center + radius) that contains all points in that subtree.</p><p>Advantages over KD-trees:</p><ul><li>Work better in moderate dimensions (up to ~50)</li><li>Handle non-axis-aligned structure</li><li>Tighter bounding volumes mean more branches are pruned during search</li></ul><p>Both KD-trees and ball trees are exact algorithms. For truly large-scale search (millions of points, hundreds of dimensions), approximate nearest neighbor methods (HNSW, IVF, product quantization) are used instead. These are covered in Phase 1 Lesson 14.</p><h3 id="lazy-learning-vs-eager-learning">Lazy learning vs eager learning</h3><p>KNN is a lazy learner: it does no work at training time and all work at prediction time. Most other algorithms (linear regression, SVMs, neural networks) are eager learners: they do heavy computation at training time to build a compact model, then predictions are fast.</p><table><thead><tr class="header"><th>Aspect</th><th>Lazy (KNN)</th><th>Eager (SVM, neural net)</th></tr></thead><tbody><tr class="odd"><td>Training time</td><td>$O(1)$ just store data</td><td>$O(n \cdot \text{epochs})$</td></tr><tr class="even"><td>Prediction time</td><td>$O(n \cdot d)$ per query</td><td>$O(d)$ or $O(\text{parameters})$</td></tr><tr class="odd"><td>Memory at prediction</td><td>Store entire training set</td><td>Store model parameters only</td></tr><tr class="even"><td>Adapts to new data</td><td>Add points instantly</td><td>Retrain the model</td></tr><tr class="odd"><td>Decision boundary</td><td>Implicit, computed on the fly</td><td>Explicit, fixed after training</td></tr></tbody></table><p>Lazy learning is ideal when:</p><ul><li>The dataset changes frequently (add/remove points without retraining)</li><li>You need predictions for very few queries</li><li>You want zero training time</li><li>The dataset is small enough that brute-force search is fast</li></ul><h3 id="knn-for-regression">KNN for regression</h3><p>Instead of majority voting, KNN for regression averages the target values of the K neighbors.</p><pre class="math"><code>\begin{aligned}
+&amp; \text{prediction} = \frac{1}{K} \sum_{i \in K \text{ nearest neighbors}} y_i \\[6pt]
+&amp; \text{Or with distance weighting:} \\
+&amp; \text{prediction} = \frac{\sum_i w_i y_i}{\sum_i w_i} \quad \text{where } w_i = \frac{1}{\text{distance}_i + \epsilon}
+\end{aligned}</code></pre><p>KNN regression produces piecewise-constant (or piecewise-smooth with weighting) predictions. It cannot extrapolate beyond the range of the training data. If the training targets are all between 0 and 100, KNN will never predict 200.</p><pre class="figure"><code>knn-smoothness</code></pre><h2 id="build-it">Build It</h2><h3 id="step-1-distance-functions">Step 1: Distance functions</h3><p>Implement L1, L2, cosine, and Minkowski distances. These connect directly to Phase 1 Lesson 14.</p><pre class="python"><code>import math
+
+def l2_distance(a, b):
+    return math.sqrt(sum((ai - bi) ** 2 for ai, bi in zip(a, b)))
+
+def l1_distance(a, b):
+    return sum(abs(ai - bi) for ai, bi in zip(a, b))
+
+def cosine_distance(a, b):
+    dot_val = sum(ai * bi for ai, bi in zip(a, b))
+    norm_a = math.sqrt(sum(ai ** 2 for ai in a))
+    norm_b = math.sqrt(sum(bi ** 2 for bi in b))
+    if norm_a == 0 or norm_b == 0:
+        return 1.0
+    return 1.0 - dot_val / (norm_a * norm_b)
+
+def minkowski_distance(a, b, p=2):
+    if p == float(&#39;inf&#39;):
+        return max(abs(ai - bi) for ai, bi in zip(a, b))
+    return sum(abs(ai - bi) ** p for ai, bi in zip(a, b)) ** (1 / p)</code></pre><h3 id="step-2-knn-classifier-and-regressor">Step 2: KNN classifier and regressor</h3><p>Build the full KNN with configurable K, distance metric, and optional distance weighting.</p><pre class="python"><code>class KNN:
+    def __init__(self, k=5, distance_fn=l2_distance, weighted=False,
+                 task=&quot;classification&quot;):
+        self.k = k
+        self.distance_fn = distance_fn
+        self.weighted = weighted
+        self.task = task
+        self.X_train = None
+        self.y_train = None
+
+    def fit(self, X, y):
+        self.X_train = X
+        self.y_train = y
+
+    def predict(self, X):
+        return [self._predict_one(x) for x in X]</code></pre><h3 id="step-3-kd-tree-for-efficient-search">Step 3: KD-tree for efficient search</h3><p>Build a KD-tree from scratch that recursively splits on the median of each dimension.</p><pre class="python"><code>class KDTree:
+    def __init__(self, X, indices=None, depth=0):
+        # Recursively partition the data
+        self.axis = depth % len(X[0])
+        # Split on median of the current axis
+        ...
+
+    def query(self, point, k=1):
+        # Traverse to leaf, then backtrack
+        ...</code></pre><p>See <code>code/knn.py</code> for the complete implementation with all helper methods and demos. <code>code/knn.ts</code> is a TypeScript port with the same functions and demos. Run it with <code>npx tsx code/knn.ts</code>.</p><h3 id="step-4-feature-scaling">Step 4: Feature scaling</h3><p>KNN requires feature scaling because distances are sensitive to feature magnitudes. A feature ranging from 0 to 1000 will dominate a feature ranging from 0 to 1.</p><pre class="python"><code>def standardize(X):
+    n = len(X)
+    d = len(X[0])
+    means = [sum(X[i][j] for i in range(n)) / n for j in range(d)]
+    stds = [
+        max(1e-10, (sum((X[i][j] - means[j]) ** 2 for i in range(n)) / n) ** 0.5)
+        for j in range(d)
+    ]
+    return [[((X[i][j] - means[j]) / stds[j]) for j in range(d)] for i in range(n)], means, stds</code></pre><h2 id="use-it">Use It</h2><p>With scikit-learn:</p><pre class="python"><code>from sklearn.neighbors import KNeighborsClassifier
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import Pipeline
+
+clf = Pipeline([
+    (&quot;scaler&quot;, StandardScaler()),
+    (&quot;knn&quot;, KNeighborsClassifier(n_neighbors=5, metric=&quot;euclidean&quot;)),
+])
+clf.fit(X_train, y_train)
+print(f&quot;Accuracy: {clf.score(X_test, y_test):.4f}&quot;)</code></pre><p>Scikit-learn automatically uses KD-trees or ball trees when the dataset is large enough and the dimensionality is low enough. For high-dimensional data, it falls back to brute force. You can control this with the <code>algorithm</code> parameter.</p><p>For large-scale nearest neighbor search (millions of vectors), use FAISS, Annoy, or a vector database:</p><pre class="python"><code>import faiss
+
+index = faiss.IndexFlatL2(dimension)
+index.add(embeddings)
+distances, indices = index.search(query_vectors, k=5)</code></pre><h2 id="exercises">Exercises</h2><ol type="1"><li><p>Implement KNN classification on a 2D dataset with 3 classes. Plot the decision boundary for $K=1$, $K=5$, $K=15$, and $K=N$. Observe the transition from overfitting to underfitting.</p></li><li><p>Generate 1000 random points in 2, 5, 10, 50, 100, and 500 dimensions. For each dimensionality, compute the ratio of the maximum pairwise distance to the minimum pairwise distance. Plot the ratio vs dimensionality to visualize the curse of dimensionality.</p></li><li><p>Compare L1, L2, and cosine distance for KNN on a text classification problem (use TF-IDF vectors). Which metric gives the best accuracy? Why does cosine tend to win for text?</p></li><li><p>Implement a KD-tree and measure query time vs brute force for datasets of 1k, 10k, and 100k points in 2D, 10D, and 50D. At what dimensionality does the KD-tree stop being faster than brute force?</p></li><li><p>Build a weighted KNN regressor for $y = \sin(x) + \text{noise}$. Compare it with unweighted KNN for $K=3, 10, 30$. Show that weighting produces smoother predictions, especially for large K.</p></li></ol><h2 id="key-terms">Key Terms</h2><table><thead><tr class="header"><th>Term</th><th>What it actually means</th></tr></thead><tbody><tr class="odd"><td>K-nearest neighbors</td><td>Non-parametric algorithm that predicts by finding the K closest training points to a query</td></tr><tr class="even"><td>Lazy learning</td><td>No computation at training time. All work happens at prediction time. KNN is the canonical example</td></tr><tr class="odd"><td>Eager learning</td><td>Heavy computation at training time to build a compact model. Most ML algorithms are eager</td></tr><tr class="even"><td>Curse of dimensionality</td><td>In high dimensions, distances converge and neighborhoods expand to cover most of the space, making KNN ineffective</td></tr><tr class="odd"><td>KD-tree</td><td>Binary tree that recursively partitions space along feature axes. $O(\log n)$ queries in low dimensions</td></tr><tr class="even"><td>Ball tree</td><td>Tree of nested hyperspheres. Works better than KD-trees in moderate dimensions (up to ~50)</td></tr><tr class="odd"><td>Weighted KNN</td><td>Neighbors weighted inversely by distance. Closer neighbors have more influence on the prediction</td></tr><tr class="even"><td>Feature scaling</td><td>Normalizing features to comparable ranges. Required for distance-based methods like KNN</td></tr><tr class="odd"><td>Majority vote</td><td>Classification by counting which class is most common among K neighbors</td></tr><tr class="even"><td>Brute force search</td><td>Computing distance to every training point. $O(n \cdot d)$ per query. Exact but slow for large $n$</td></tr><tr class="odd"><td>Approximate nearest neighbor</td><td>Algorithms (HNSW, LSH, IVF) that find approximately nearest points much faster than exact search</td></tr><tr class="even"><td>Voronoi diagram</td><td>The partition of space where each region contains all points closer to one training point than any other. $K=1$ KNN produces Voronoi boundaries</td></tr></tbody></table><h2 id="further-reading">Further Reading</h2><ul><li><a href="https://ieeexplore.ieee.org/document/1053964">Cover &amp; Hart: Nearest Neighbor Pattern Classification (1967)</a> - the foundational KNN paper proving it has error rate at most twice the Bayes optimal</li><li><a href="https://dl.acm.org/doi/10.1145/355744.355745">Friedman, Bentley, Finkel: An Algorithm for Finding Best Matches in Logarithmic Expected Time (1977)</a> - the original KD-tree paper</li><li><a href="https://link.springer.com/chapter/10.1007/3-540-49257-7_15">Beyer et al.: When Is "Nearest Neighbor" Meaningful? (1999)</a> - formal analysis of the curse of dimensionality for nearest neighbor</li><li><a href="https://scikit-learn.org/stable/modules/neighbors.html">scikit-learn Nearest Neighbors documentation</a> - practical guide with algorithm selection</li><li><a href="https://github.com/facebookresearch/faiss">FAISS: A Library for Efficient Similarity Search</a> - Meta's library for billion-scale approximate nearest neighbor search</li></ul>
+</article><h2>Исходники Python</h2><details><summary>knn.py</summary><pre><code>import math
+import random
+
+
+def l2_distance(a, b):
+    return math.sqrt(sum((ai - bi) ** 2 for ai, bi in zip(a, b)))
+
+
+def l1_distance(a, b):
+    return sum(abs(ai - bi) for ai, bi in zip(a, b))
+
+
+def cosine_distance(a, b):
+    dot_val = sum(ai * bi for ai, bi in zip(a, b))
+    norm_a = math.sqrt(sum(ai ** 2 for ai in a))
+    norm_b = math.sqrt(sum(bi ** 2 for bi in b))
+    if norm_a == 0 or norm_b == 0:
+        return 1.0
+    return 1.0 - dot_val / (norm_a * norm_b)
+
+
+def minkowski_distance(a, b, p=2):
+    if p == float(&quot;inf&quot;):
+        return max(abs(ai - bi) for ai, bi in zip(a, b))
+    return sum(abs(ai - bi) ** p for ai, bi in zip(a, b)) ** (1 / p)
+
+
+def standardize(X):
+    n = len(X)
+    d = len(X[0])
+    means = [sum(X[i][j] for i in range(n)) / n for j in range(d)]
+    stds = [
+        max(
+            1e-10,
+            (sum((X[i][j] - means[j]) ** 2 for i in range(n)) / n) ** 0.5,
+        )
+        for j in range(d)
+    ]
+    X_scaled = [
+        [(X[i][j] - means[j]) / stds[j] for j in range(d)] for i in range(n)
+    ]
+    return X_scaled, means, stds
+
+
+def apply_standardize(X, means, stds):
+    return [[(x[j] - means[j]) / stds[j] for j in range(len(x))] for x in X]
+
+
+class KNN:
+    def __init__(self, k=5, distance_fn=l2_distance, weighted=False,
+                 task=&quot;classification&quot;):
+        self.k = k
+        self.distance_fn = distance_fn
+        self.weighted = weighted
+        self.task = task
+        self.X_train = None
+        self.y_train = None
+
+    def fit(self, X, y):
+        self.X_train = list(X)
+        self.y_train = list(y)
+
+    def predict(self, X):
+        return [self._predict_one(x) for x in X]
+
+    def _predict_one(self, x):
+        distances = []
+        for i in range(len(self.X_train)):
+            d = self.distance_fn(x, self.X_train[i])
+            distances.append((d, self.y_train[i]))
+        distances.sort(key=lambda pair: pair[0])
+        neighbors = distances[: self.k]
+
+        if self.task == &quot;classification&quot;:
+            return self._classify(neighbors)
+        return self._regress(neighbors)
+
+    def _classify(self, neighbors):
+        if self.weighted:
+            votes = {}
+            for dist, label in neighbors:
+                w = 1.0 / (dist + 1e-10)
+                votes[label] = votes.get(label, 0) + w
+        else:
+            votes = {}
+            for _, label in neighbors:
+                votes[label] = votes.get(label, 0) + 1
+        return max(votes, key=votes.get)
+
+    def _regress(self, neighbors):
+        if self.weighted:
+            w_sum = 0.0
+            val_sum = 0.0
+            for dist, val in neighbors:
+                w = 1.0 / (dist + 1e-10)
+                val_sum += w * val
+                w_sum += w
+            return val_sum / w_sum if w_sum &gt; 0 else 0.0
+        return sum(val for _, val in neighbors) / len(neighbors)
+
+    def predict_with_neighbors(self, x):
+        distances = []
+        for i in range(len(self.X_train)):
+            d = self.distance_fn(x, self.X_train[i])
+            distances.append((d, i, self.y_train[i]))
+        distances.sort(key=lambda t: t[0])
+        neighbors = distances[: self.k]
+        prediction = self._predict_one(x)
+        return prediction, neighbors
+
+
+class KDNode:
+    def __init__(self, point, index, axis, left=None, right=None):
+        self.point = point
+        self.index = index
+        self.axis = axis
+        self.left = left
+        self.right = right
+
+
+class KDTree:
+    def __init__(self, X):
+        self.dim = len(X[0])
+        indexed = [(X[i], i) for i in range(len(X))]
+        self.root = self._build(indexed, depth=0)
+
+    def _build(self, points, depth):
+        if not points:
+            return None
+        axis = depth % self.dim
+        points.sort(key=lambda p: p[0][axis])
+        mid = len(points) // 2
+        return KDNode(
+            point=points[mid][0],
+            index=points[mid][1],
+            axis=axis,
+            left=self._build(points[:mid], depth + 1),
+            right=self._build(points[mid + 1 :], depth + 1),
+        )
+
+    def query(self, point, k=1):
+        best = []
+        self._search(self.root, point, k, best)
+        best.sort(key=lambda x: x[0])
+        return best
+
+    def _search(self, node, point, k, best):
+        if node is None:
+            return
+
+        dist = l2_distance(point, node.point)
+
+        if len(best) &lt; k:
+            best.append((dist, node.index, node.point))
+            best.sort(key=lambda x: x[0])
+        elif dist &lt; best[-1][0]:
+            best[-1] = (dist, node.index, node.point)
+            best.sort(key=lambda x: x[0])
+
+        axis = node.axis
+        diff = point[axis] - node.point[axis]
+
+        if diff &lt;= 0:
+            first, second = node.left, node.right
+        else:
+            first, second = node.right, node.left
+
+        self._search(first, point, k, best)
+
+        if len(best) &lt; k or abs(diff) &lt; best[-1][0]:
+            self._search(second, point, k, best)
+
+
+def accuracy(y_true, y_pred):
+    correct = sum(1 for a, b in zip(y_true, y_pred) if a == b)
+    return correct / len(y_true)
+
+
+def mse(y_true, y_pred):
+    return sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+def generate_classification_data(n_samples=200, n_classes=3, seed=42):
+    random.seed(seed)
+    X = []
+    y = []
+    centers = [
+        [1.0, 1.0],
+        [-1.0, -1.0],
+        [1.0, -1.0],
+    ]
+    for _ in range(n_samples):
+        c = random.randint(0, n_classes - 1)
+        x1 = centers[c][0] + random.gauss(0, 0.5)
+        x2 = centers[c][1] + random.gauss(0, 0.5)
+        X.append([x1, x2])
+        y.append(c)
+    return X, y
+
+
+def generate_regression_data(n_samples=200, seed=42):
+    random.seed(seed)
+    X = []
+    y = []
+    for _ in range(n_samples):
+        x = random.uniform(-3, 3)
+        target = math.sin(x) + random.gauss(0, 0.15)
+        X.append([x])
+        y.append(target)
+    return X, y
+
+
+def generate_high_dim_data(n_samples=500, n_dims=2, seed=42):
+    random.seed(seed)
+    X = []
+    y = []
+    for _ in range(n_samples):
+        point = [random.uniform(0, 1) for _ in range(n_dims)]
+        label = 1 if sum(point[:2]) &gt; 1.0 else 0
+        X.append(point)
+        y.append(label)
+    return X, y
+
+
+def train_test_split(X, y, test_ratio=0.2, seed=42):
+    random.seed(seed)
+    n = len(X)
+    indices = list(range(n))
+    random.shuffle(indices)
+    split = int(n * (1 - test_ratio))
+    train_idx = indices[:split]
+    test_idx = indices[split:]
+    return (
+        [X[i] for i in train_idx],
+        [y[i] for i in train_idx],
+        [X[i] for i in test_idx],
+        [y[i] for i in test_idx],
+    )
+
+
+def demo_basic_knn():
+    print(&quot;=&quot; * 65)
+    print(&quot;KNN CLASSIFICATION: THE BASICS&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_classification_data(200, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    print(f&quot;  Dataset: {len(X)} samples, 2 features, 3 classes&quot;)
+    print(f&quot;  Train: {len(X_train)}  Test: {len(X_test)}&quot;)
+    print()
+
+    k_values = [1, 3, 5, 7, 11, 15, 25, 50]
+    print(f&quot;  {&#x27;K&#x27;:&gt;6s}  {&#x27;Train Acc&#x27;:&gt;10s}  {&#x27;Test Acc&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 6}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}&quot;)
+
+    for k in k_values:
+        knn = KNN(k=k, task=&quot;classification&quot;)
+        knn.fit(X_train, y_train)
+        train_acc = accuracy(y_train, knn.predict(X_train))
+        test_acc = accuracy(y_test, knn.predict(X_test))
+        print(f&quot;  {k:&gt;6d}  {train_acc:&gt;10.4f}  {test_acc:&gt;10.4f}&quot;)
+
+    print()
+    print(&quot;  K=1: perfect training accuracy (memorization), lower test accuracy.&quot;)
+    print(&quot;  Increasing K smooths the decision boundary.&quot;)
+    print()
+
+
+def demo_distance_metrics():
+    print(&quot;=&quot; * 65)
+    print(&quot;DISTANCE METRICS: SAME DATA, DIFFERENT NEIGHBORS&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_classification_data(200, seed=42)
+    X_scaled, means, stds = standardize(X)
+    X_train, y_train, X_test, y_test = train_test_split(X_scaled, y)
+
+    metrics = [
+        (&quot;L2 (Euclidean)&quot;, l2_distance),
+        (&quot;L1 (Manhattan)&quot;, l1_distance),
+        (&quot;Cosine&quot;, cosine_distance),
+    ]
+
+    k = 5
+    print(f&quot;  K = {k}, features standardized&quot;)
+    print()
+    print(f&quot;  {&#x27;Metric&#x27;:&lt;20s}  {&#x27;Test Accuracy&#x27;:&gt;14s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 20}  {&#x27;-&#x27; * 14}&quot;)
+
+    for name, dist_fn in metrics:
+        knn = KNN(k=k, distance_fn=dist_fn, task=&quot;classification&quot;)
+        knn.fit(X_train, y_train)
+        test_acc = accuracy(y_test, knn.predict(X_test))
+        print(f&quot;  {name:&lt;20s}  {test_acc:&gt;14.4f}&quot;)
+
+    print()
+
+    query = X_test[0]
+    print(f&quot;  Query point: [{query[0]:.3f}, {query[1]:.3f}]&quot;)
+    print(f&quot;  True label: {y_test[0]}&quot;)
+    print()
+
+    for name, dist_fn in metrics:
+        knn = KNN(k=k, distance_fn=dist_fn, task=&quot;classification&quot;)
+        knn.fit(X_train, y_train)
+        pred, neighbors = knn.predict_with_neighbors(query)
+        print(f&quot;  {name}: prediction = {pred}&quot;)
+        for dist, idx, label in neighbors:
+            print(f&quot;    neighbor idx={idx}, label={label}, dist={dist:.4f}&quot;)
+        print()
+
+
+def demo_weighted_knn():
+    print(&quot;=&quot; * 65)
+    print(&quot;WEIGHTED vs UNWEIGHTED KNN&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_classification_data(200, seed=42)
+    X_scaled, _, _ = standardize(X)
+    X_train, y_train, X_test, y_test = train_test_split(X_scaled, y)
+
+    k_values = [3, 7, 15, 25]
+    print(f&quot;  {&#x27;K&#x27;:&gt;6s}  {&#x27;Unweighted&#x27;:&gt;12s}  {&#x27;Weighted&#x27;:&gt;12s}  {&#x27;Diff&#x27;:&gt;8s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 6}  {&#x27;-&#x27; * 12}  {&#x27;-&#x27; * 12}  {&#x27;-&#x27; * 8}&quot;)
+
+    for k in k_values:
+        knn_uw = KNN(k=k, weighted=False, task=&quot;classification&quot;)
+        knn_w = KNN(k=k, weighted=True, task=&quot;classification&quot;)
+        knn_uw.fit(X_train, y_train)
+        knn_w.fit(X_train, y_train)
+        acc_uw = accuracy(y_test, knn_uw.predict(X_test))
+        acc_w = accuracy(y_test, knn_w.predict(X_test))
+        diff = acc_w - acc_uw
+        print(f&quot;  {k:&gt;6d}  {acc_uw:&gt;12.4f}  {acc_w:&gt;12.4f}  {diff:&gt;+8.4f}&quot;)
+
+    print()
+    print(&quot;  Weighted KNN is less sensitive to large K values.&quot;)
+    print(&quot;  Distant neighbors contribute less, so increasing K is safer.&quot;)
+    print()
+
+
+def demo_regression():
+    print(&quot;=&quot; * 65)
+    print(&quot;KNN REGRESSION: APPROXIMATING sin(x)&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_regression_data(200, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    k_values = [1, 3, 5, 10, 20, 50]
+    print(f&quot;  Target: y = sin(x) + noise&quot;)
+    print(f&quot;  Train: {len(X_train)}  Test: {len(X_test)}&quot;)
+    print()
+    print(f&quot;  {&#x27;K&#x27;:&gt;6s}  {&#x27;Unweighted MSE&#x27;:&gt;16s}  {&#x27;Weighted MSE&#x27;:&gt;14s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 6}  {&#x27;-&#x27; * 16}  {&#x27;-&#x27; * 14}&quot;)
+
+    for k in k_values:
+        knn_uw = KNN(k=k, task=&quot;regression&quot;, weighted=False)
+        knn_w = KNN(k=k, task=&quot;regression&quot;, weighted=True)
+        knn_uw.fit(X_train, y_train)
+        knn_w.fit(X_train, y_train)
+        mse_uw = mse(y_test, knn_uw.predict(X_test))
+        mse_w = mse(y_test, knn_w.predict(X_test))
+        print(f&quot;  {k:&gt;6d}  {mse_uw:&gt;16.6f}  {mse_w:&gt;14.6f}&quot;)
+
+    print()
+    print(&quot;  K=1 overfits (follows noise). Large K underfits (over-smooths).&quot;)
+    print(&quot;  Weighted KNN smooths predictions while respecting local structure.&quot;)
+    print()
+
+    knn = KNN(k=5, task=&quot;regression&quot;, weighted=True)
+    knn.fit(X_train, y_train)
+
+    print(&quot;  Sample predictions (K=5, weighted):&quot;)
+    print(f&quot;  {&#x27;x&#x27;:&gt;8s}  {&#x27;True y&#x27;:&gt;8s}  {&#x27;Pred y&#x27;:&gt;8s}  {&#x27;Error&#x27;:&gt;8s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 8}&quot;)
+    for i in range(min(10, len(X_test))):
+        pred = knn.predict([X_test[i]])[0]
+        err = abs(y_test[i] - pred)
+        print(f&quot;  {X_test[i][0]:&gt;8.3f}  {y_test[i]:&gt;8.3f}  {pred:&gt;8.3f}  {err:&gt;8.3f}&quot;)
+    print()
+
+
+def demo_curse_of_dimensionality():
+    print(&quot;=&quot; * 65)
+    print(&quot;CURSE OF DIMENSIONALITY&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    dims = [2, 5, 10, 20, 50, 100]
+    n_points = 200
+
+    print(&quot;  Part 1: Distance ratio convergence&quot;)
+    print(f&quot;  {n_points} random uniform points in [0, 1]^d&quot;)
+    print()
+    print(f&quot;  {&#x27;Dimensions&#x27;:&gt;12s}  {&#x27;Max/Min dist&#x27;:&gt;14s}  {&#x27;Mean dist&#x27;:&gt;10s}  {&#x27;Std dist&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 12}  {&#x27;-&#x27; * 14}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}&quot;)
+
+    for d in dims:
+        random.seed(42)
+        points = [[random.uniform(0, 1) for _ in range(d)] for _ in range(n_points)]
+
+        distances = []
+        sample_size = min(500, n_points * (n_points - 1) // 2)
+        for _ in range(sample_size):
+            i = random.randint(0, n_points - 1)
+            j = random.randint(0, n_points - 1)
+            if i != j:
+                distances.append(l2_distance(points[i], points[j]))
+
+        if distances:
+            max_d = max(distances)
+            min_d = min(d_val for d_val in distances if d_val &gt; 0)
+            mean_d = sum(distances) / len(distances)
+            std_d = (sum((d_val - mean_d) ** 2 for d_val in distances) / len(distances)) ** 0.5
+            ratio = max_d / min_d if min_d &gt; 0 else float(&quot;inf&quot;)
+            print(f&quot;  {d:&gt;12d}  {ratio:&gt;14.4f}  {mean_d:&gt;10.4f}  {std_d:&gt;10.4f}&quot;)
+
+    print()
+    print(&quot;  As dimensions grow, max/min ratio shrinks toward 1.&quot;)
+    print(&quot;  All points become equally distant. &#x27;Nearest&#x27; loses meaning.&quot;)
+    print()
+
+    print(&quot;  Part 2: KNN accuracy vs dimensionality&quot;)
+    print(f&quot;  Binary classification: label = 1 if x[0] + x[1] &gt; 1, else 0&quot;)
+    print(f&quot;  Extra dimensions are pure noise.&quot;)
+    print()
+    print(f&quot;  {&#x27;Dimensions&#x27;:&gt;12s}  {&#x27;K=5 Acc&#x27;:&gt;10s}  {&#x27;K=15 Acc&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 12}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}&quot;)
+
+    for d in [2, 5, 10, 20, 50]:
+        X, y = generate_high_dim_data(400, n_dims=d, seed=42)
+        X_scaled, _, _ = standardize(X)
+        X_train, y_train, X_test, y_test = train_test_split(X_scaled, y)
+
+        knn5 = KNN(k=5, task=&quot;classification&quot;)
+        knn15 = KNN(k=15, task=&quot;classification&quot;)
+        knn5.fit(X_train, y_train)
+        knn15.fit(X_train, y_train)
+        acc5 = accuracy(y_test, knn5.predict(X_test))
+        acc15 = accuracy(y_test, knn15.predict(X_test))
+        print(f&quot;  {d:&gt;12d}  {acc5:&gt;10.4f}  {acc15:&gt;10.4f}&quot;)
+
+    print()
+    print(&quot;  Accuracy degrades as noisy dimensions increase.&quot;)
+    print(&quot;  The signal (first 2 dims) gets drowned by noise dimensions.&quot;)
+    print()
+
+
+def demo_kdtree():
+    print(&quot;=&quot; * 65)
+    print(&quot;KD-TREE: EFFICIENT NEAREST NEIGHBOR SEARCH&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    random.seed(42)
+    sizes = [100, 500, 1000, 5000]
+
+    print(f&quot;  2D data, finding 5 nearest neighbors&quot;)
+    print()
+    print(f&quot;  {&#x27;N points&#x27;:&gt;10s}  {&#x27;Brute force&#x27;:&gt;14s}  {&#x27;KD-tree&#x27;:&gt;14s}  {&#x27;Speedup&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 14}  {&#x27;-&#x27; * 14}  {&#x27;-&#x27; * 10}&quot;)
+
+    for n in sizes:
+        X = [[random.uniform(0, 10) for _ in range(2)] for _ in range(n)]
+        query = [5.0, 5.0]
+        k = 5
+
+        import time
+
+        n_queries = 100
+        queries = [[random.uniform(0, 10) for _ in range(2)] for _ in range(n_queries)]
+
+        start = time.time()
+        for q in queries:
+            dists = [(l2_distance(q, X[i]), i) for i in range(n)]
+            dists.sort()
+            _ = dists[:k]
+        brute_time = time.time() - start
+
+        tree = KDTree(X)
+
+        start = time.time()
+        for q in queries:
+            _ = tree.query(q, k=k)
+        kd_time = time.time() - start
+
+        speedup = brute_time / kd_time if kd_time &gt; 0 else float(&quot;inf&quot;)
+        print(f&quot;  {n:&gt;10d}  {brute_time:&gt;14.4f}s  {kd_time:&gt;14.4f}s  {speedup:&gt;10.1f}x&quot;)
+
+    print()
+
+    X = [[random.uniform(0, 10) for _ in range(2)] for _ in range(100)]
+    tree = KDTree(X)
+    query = [5.0, 5.0]
+
+    brute = [(l2_distance(query, X[i]), i) for i in range(len(X))]
+    brute.sort()
+    brute_top5 = [(d, idx) for d, idx in brute[:5]]
+
+    kd_top5 = [(d, idx) for d, idx, _ in tree.query(query, k=5)]
+
+    print(&quot;  Verification (100 points, k=5):&quot;)
+    print(f&quot;    Brute force: {[(round(d, 4), idx) for d, idx in brute_top5]}&quot;)
+    print(f&quot;    KD-tree:     {[(round(d, 4), idx) for d, idx in kd_top5]}&quot;)
+    match = set(idx for _, idx in brute_top5) == set(idx for _, idx in kd_top5)
+    print(f&quot;    Results match: {match}&quot;)
+    print()
+
+
+def demo_scaling_importance():
+    print(&quot;=&quot; * 65)
+    print(&quot;FEATURE SCALING: WHY IT MATTERS FOR KNN&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    random.seed(42)
+    X = []
+    y = []
+    for _ in range(200):
+        age = random.gauss(40, 15)
+        salary = random.gauss(50000, 20000)
+        label = 1 if age &gt; 45 and salary &lt; 40000 else 0
+        X.append([age, salary])
+        y.append(label)
+
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    knn_raw = KNN(k=5, task=&quot;classification&quot;)
+    knn_raw.fit(X_train, y_train)
+    acc_raw = accuracy(y_test, knn_raw.predict(X_test))
+
+    X_train_s, means, stds = standardize(X_train)
+    X_test_s = apply_standardize(X_test, means, stds)
+
+    knn_scaled = KNN(k=5, task=&quot;classification&quot;)
+    knn_scaled.fit(X_train_s, y_train)
+    acc_scaled = accuracy(y_test, knn_scaled.predict(X_test_s))
+
+    print(f&quot;  Features: age (range ~10-70), salary (range ~10k-90k)&quot;)
+    print()
+    print(f&quot;  Without scaling: accuracy = {acc_raw:.4f}&quot;)
+    print(f&quot;  With scaling:    accuracy = {acc_scaled:.4f}&quot;)
+    print()
+
+    query = X_test[0]
+    query_s = X_test_s[0]
+
+    dists_raw = [(l2_distance(query, X_train[i]), i) for i in range(5)]
+    dists_raw.sort()
+    dists_scaled = [(l2_distance(query_s, X_train_s[i]), i) for i in range(5)]
+    dists_scaled.sort()
+
+    print(f&quot;  Sample distances for first test point:&quot;)
+    print(f&quot;  Without scaling: {[round(d, 1) for d, _ in dists_raw]}&quot;)
+    print(f&quot;  With scaling:    {[round(d, 4) for d, _ in dists_scaled]}&quot;)
+    print()
+    print(&quot;  Unscaled: salary dominates (tens of thousands vs tens of years).&quot;)
+    print(&quot;  Scaled: both features contribute equally to distance.&quot;)
+    print()
+
+
+def demo_lazy_vs_eager():
+    print(&quot;=&quot; * 65)
+    print(&quot;LAZY vs EAGER LEARNING: TIMING COMPARISON&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    import time
+
+    random.seed(42)
+    sizes = [100, 500, 1000, 5000]
+
+    print(f&quot;  {&#x27;N&#x27;:&gt;6s}  {&#x27;KNN train&#x27;:&gt;12s}  {&#x27;KNN predict&#x27;:&gt;14s}  {&#x27;Total&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 6}  {&#x27;-&#x27; * 12}  {&#x27;-&#x27; * 14}  {&#x27;-&#x27; * 10}&quot;)
+
+    for n in sizes:
+        X = [[random.gauss(0, 1) for _ in range(5)] for _ in range(n)]
+        y = [random.choice([0, 1]) for _ in range(n)]
+
+        n_test = min(50, n // 5)
+        X_test_local = [[random.gauss(0, 1) for _ in range(5)] for _ in range(n_test)]
+
+        knn = KNN(k=5, task=&quot;classification&quot;)
+
+        start = time.time()
+        knn.fit(X, y)
+        train_time = time.time() - start
+
+        start = time.time()
+        knn.predict(X_test_local)
+        pred_time = time.time() - start
+
+        total = train_time + pred_time
+        print(f&quot;  {n:&gt;6d}  {train_time:&gt;12.6f}s  {pred_time:&gt;14.6f}s  {total:&gt;10.6f}s&quot;)
+
+    print()
+    print(&quot;  KNN training is O(1): just store the data.&quot;)
+    print(&quot;  KNN prediction is O(n*d) per query: compute all distances.&quot;)
+    print(&quot;  For eager learners (neural nets), the pattern is reversed.&quot;)
+    print()
+
+
+def demo_minkowski_family():
+    print(&quot;=&quot; * 65)
+    print(&quot;MINKOWSKI DISTANCE FAMILY&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    a = [1.0, 2.0, 3.0]
+    b = [4.0, 0.0, 6.0]
+
+    p_values = [1, 1.5, 2, 3, 5, 10, float(&quot;inf&quot;)]
+    print(f&quot;  a = {a}&quot;)
+    print(f&quot;  b = {b}&quot;)
+    print()
+    print(f&quot;  {&#x27;p&#x27;:&gt;8s}  {&#x27;Distance&#x27;:&gt;12s}  {&#x27;Name&#x27;:&gt;15s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 12}  {&#x27;-&#x27; * 15}&quot;)
+
+    for p in p_values:
+        d = minkowski_distance(a, b, p)
+        if p == 1:
+            name = &quot;Manhattan (L1)&quot;
+        elif p == 2:
+            name = &quot;Euclidean (L2)&quot;
+        elif p == float(&quot;inf&quot;):
+            name = &quot;Chebyshev (Linf)&quot;
+        else:
+            name = f&quot;Lp (p={p})&quot;
+        p_str = &quot;inf&quot; if p == float(&quot;inf&quot;) else str(p)
+        print(f&quot;  {p_str:&gt;8s}  {d:&gt;12.4f}  {name:&gt;15s}&quot;)
+
+    print()
+    print(&quot;  As p increases, the distance is dominated by the largest component difference.&quot;)
+    print(&quot;  L-inf &lt;= L2 &lt;= L1 always holds.&quot;)
+    print()
+
+
+def demo_k_selection():
+    print(&quot;=&quot; * 65)
+    print(&quot;SELECTING K: CROSS-VALIDATION APPROACH&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_classification_data(300, seed=42)
+
+    n = len(X)
+    random.seed(42)
+    indices = list(range(n))
+    random.shuffle(indices)
+
+    n_folds = 5
+    fold_size = n // n_folds
+
+    k_values = [1, 3, 5, 7, 9, 11, 15, 21, 31]
+
+    print(f&quot;  {n_folds}-fold cross-validation on {n} samples&quot;)
+    print()
+    print(f&quot;  {&#x27;K&#x27;:&gt;6s}  {&#x27;Mean Acc&#x27;:&gt;10s}  {&#x27;Std Acc&#x27;:&gt;10s}  {&#x27;Visual&#x27;:&gt;20s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 6}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 20}&quot;)
+
+    best_k = 1
+    best_mean = 0.0
+
+    for k in k_values:
+        fold_accs = []
+
+        for fold in range(n_folds):
+            val_start = fold * fold_size
+            val_end = val_start + fold_size
+            val_idx = indices[val_start:val_end]
+            train_idx = indices[:val_start] + indices[val_end:]
+
+            X_tr = [X[i] for i in train_idx]
+            y_tr = [y[i] for i in train_idx]
+            X_val = [X[i] for i in val_idx]
+            y_val = [y[i] for i in val_idx]
+
+            knn = KNN(k=k, task=&quot;classification&quot;)
+            knn.fit(X_tr, y_tr)
+            acc_val = accuracy(y_val, knn.predict(X_val))
+            fold_accs.append(acc_val)
+
+        mean_acc = sum(fold_accs) / len(fold_accs)
+        std_acc = (sum((a - mean_acc) ** 2 for a in fold_accs) / len(fold_accs)) ** 0.5
+
+        bar_len = int(mean_acc * 20)
+        bar = &quot;#&quot; * bar_len
+
+        if mean_acc &gt; best_mean:
+            best_mean = mean_acc
+            best_k = k
+
+        print(f&quot;  {k:&gt;6d}  {mean_acc:&gt;10.4f}  {std_acc:&gt;10.4f}  {bar}&quot;)
+
+    print()
+    print(f&quot;  Best K = {best_k} with mean accuracy = {best_mean:.4f}&quot;)
+    print()
+
+
+def print_summary():
+    print()
+    print(&quot;=&quot; * 65)
+    print(&quot;SUMMARY&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+    print(&quot;  1. KNN is lazy: zero training, all work at prediction time.&quot;)
+    print(&quot;  2. K controls bias-variance: small K overfits, large K underfits.&quot;)
+    print(&quot;  3. Distance metric choice matters. L2 is default, cosine for text.&quot;)
+    print(&quot;  4. Always scale features. Unscaled features distort distances.&quot;)
+    print(&quot;  5. Weighted KNN reduces sensitivity to K by down-weighting distant neighbors.&quot;)
+    print(&quot;  6. Curse of dimensionality: KNN degrades beyond ~20-50 dimensions.&quot;)
+    print(&quot;  7. KD-trees speed up search in low dimensions. Ball trees for moderate.&quot;)
+    print(&quot;  8. KNN is the same algorithm behind vector databases and RAG retrieval.&quot;)
+    print()
+
+
+if __name__ == &quot;__main__&quot;:
+    demo_basic_knn()
+    demo_distance_metrics()
+    demo_weighted_knn()
+    demo_regression()
+    demo_minkowski_family()
+    demo_curse_of_dimensionality()
+    demo_scaling_importance()
+    demo_kdtree()
+    demo_lazy_vs_eager()
+    demo_k_selection()
+    print_summary()
+</code></pre></details><details><summary>Автор и лицензия MIT</summary><pre>MIT License
+
+Copyright (c) 2026 Rohit Ghumare
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details></main></html>

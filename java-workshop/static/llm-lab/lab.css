@@ -1,0 +1,17 @@
+.llm-lab h2 { margin: 0 0 .7rem; }
+.llm-lab p { line-height: 1.5; margin: .65rem 0 1rem; }
+.llm-lab figure { margin: 1.5rem 0 .85rem; }
+.llm-chart { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .35rem; text-align: center; }
+.llm-chart > div { display: grid; justify-items: center; align-content: start; gap: .4rem; min-width: 0; }
+.llm-chart strong { font-variant-numeric: tabular-nums; color: var(--deep); font-size: clamp(.75rem,1.2vw,1rem); }
+.llm-chart span { font-size: .8rem; overflow-wrap: anywhere; }
+.llm-stack { display: flex; flex-direction: column-reverse; border: 1px solid var(--line); border-radius: .4rem; overflow: hidden; height: 150px; width: min(72%, 65px); }
+.llm-tone-0 { background: var(--purple); }
+.llm-tone-1 { background: var(--green); }
+.llm-tone-2 { background: var(--line); }
+.llm-lab figcaption { display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin-top: .9rem; font-size: .85rem; }
+.llm-lab figcaption i { display: inline-block; height: .8em; width: .8em; border-radius: .15em; margin-right: .35em; }
+.llm-table { overflow: auto; }
+.llm-table table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.llm-table :is(th,td) { padding: .4rem; text-align: right; border-bottom: 1px solid var(--line); }
+.llm-table tr > :first-child { text-align: left; }

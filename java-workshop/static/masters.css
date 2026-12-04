@@ -1,34 +1,4 @@
-.masters-entry {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem 1.25rem;
-  margin-top: 1rem;
-  border: 1px solid #dbd3ef;
-  border-radius: var(--radius);
-  background: var(--paper);
-}
-.masters-entry:hover, .master-read:hover { border-color: var(--purple); }
-.masters-entry strong, .masters-entry small { display: block; }
-.masters-entry strong { font-size: 1.05rem; }
-.masters-entry small { margin-top: .25rem; font-size: .925rem; color: var(--sub); }
-.masters-cover {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(14rem, .85fr);
-  gap: clamp(1.5rem, 4vw, 4rem);
-  align-items: center;
-  padding: clamp(1.5rem, 3.5vw, 3.5rem);
-  border-radius: var(--radius);
-  background: #efebfb;
-  border: 1px solid #dfd8ef;
-}
-.masters-cover p { max-width: 56ch; font-size: 1.02rem; line-height: 1.65; margin: .9rem 0 1.15rem; }
-.masters-stats { padding: 1.15rem 1.35rem; background: #faf9fe; border: 1px solid #ddd6ee; border-radius: 14px; }
-.masters-stats > span { display: flex; align-items: center; gap: .55rem; color: var(--deep); font-weight: 650; font-size: .92rem; }
-.masters-stats dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 1rem 0; }
-.masters-stats dl > div { display: flex; flex-direction: column-reverse; }
-.masters-stats dt, .masters-stats .bar-label { font-size: .88rem; color: var(--sub); }
-.masters-stats dd { color: var(--ink); margin: 0; line-height: 1.2; font-size: 1.8rem; font-weight: 680; font-variant-numeric: tabular-nums; }
+.master-read:hover { border-color: var(--purple); }
 .master-read { margin: .1rem 0 .75rem; }
 .master-intro, .masters-sources, .reader-contents { background: #faf9fd; border: 1px solid var(--line); border-radius: 12px; padding: .9rem 1.15rem; }
 .master-intro summary, .masters-sources summary, .dossier-section summary { cursor: pointer; font-weight: 650; }
@@ -62,23 +32,7 @@
 .dossier-section textarea { display: block; width: 100%; border: 1px solid #bdb5d3; border-radius: 9px; background: var(--paper); padding: .7rem .9rem; line-height: 1.5; resize: vertical; color: var(--ink); }
 .dossier .lesson-actions { gap: .5rem; flex-wrap: wrap; }
 .dossier .save-state { display: block; margin-top: .4rem; }
-@media (max-width: 900px) {
-  .masters-cover { grid-template-columns: minmax(0, 1fr); gap: 1.15rem; }
-  .masters-stats { max-width: 27rem; }
-}
-@media (max-width: 480px) {
-  .masters-cover { padding: 1.15rem; }
-  .masters-entry { padding: .85rem; gap: .65rem; }
-  .masters-stats { padding: 1rem; }
-}
-
-:root[data-theme="dark"] .masters-entry { border-color: var(--line); }
-:root[data-theme="dark"] .masters-entry:hover { border-color: var(--purple); }
-:root[data-theme="dark"] .masters-cover {
-  background: var(--lilac);
-  border-color: var(--line);
-}
-:root[data-theme="dark"] :is(.masters-stats, .master-intro, .reader-contents, .masters-sources) {
+:root[data-theme="dark"] :is(.master-intro, .reader-contents, .masters-sources) {
   background: var(--paper);
   border-color: var(--line);
 }

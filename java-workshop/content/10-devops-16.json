@@ -1,0 +1,264 @@
+{
+  "id": "devops-helm-otel",
+  "course": "devops",
+  "title": "OpenTelemetry и Helm",
+  "description": "Связанные traces, оповещения, charts и multi-environment выпуск одного digest.",
+  "stage": "Эксплуатация",
+  "days": "Дни 76–80",
+  "source": "DevOps Roadmap 2026",
+  "sourceUrl": "https://github.com/milanm/DevOps-Roadmap",
+  "lessons": [
+    {
+      "id": "devops-d76",
+      "day": 76,
+      "title": "OpenTelemetry: связать HTTP, PostgreSQL и журнал",
+      "topic": "OpenTelemetry и traces",
+      "minutes": 180,
+      "lead": "Один запрос должен иметь связный trace и коррелированный журнал, а не набор независимых фрагментов.",
+      "course": "devops",
+      "level": 3,
+      "skill": "OpenTelemetry и traces",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "OpenTelemetry стандартизирует signals и контекст. Trace ID связывает spans, parent/span ID выражают причинность, propagator переносит контекст через заголовки. `service.name` и environment помогают поиску. Baggage передаёт произвольные пары и не должен содержать PII или секреты. Sampling ограничивает объём и влияет на видимость редких сбоев."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Инструментируй Notes API, настрой OTLP endpoint и trace backend. Выполни запрос с БД и найди parent/child spans. Добавь trace/span ID в structured logs. Затем отключи propagation на одном учебном вызове и наблюдай разрыв. Проверь медленный и ошибочный запрос при выбранной sampling policy."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Автоинструментация не покрывает каждую очередь или ручной async boundary. Head sampling может отбросить редкий интересный инцидент. Baggage может распространяться за доверенную границу. Наличие trace не доказывает правильность времени при неправильных часах или отсутствии spans."
+        }
+      ],
+      "reading": {
+        "book": "OpenTelemetry signals",
+        "author": "OpenTelemetry",
+        "chapter": "Metrics, logs, traces, baggage и контекст",
+        "url": "https://opentelemetry.io/docs/concepts/signals/",
+        "takeaway": "Автоинструментация не покрывает каждую очередь или ручной async boundary. Head sampling может отбросить редкий интересный инцидент. Baggage может распространяться за доверенную границу. Наличие trace не доказывает правильность времени при неправильных часах или отсутствии spans."
+      },
+      "hints": [
+        "Автоинструментация не покрывает каждую очередь или ручной async boundary. Head sampling может отбросить редкий интересный инцидент. Baggage может распространяться за доверенную границу. Наличие trace не доказывает правильность времени при неправильных часах или отсутствии spans."
+      ],
+      "kind": "lab",
+      "activityTitle": "Лаборатория L33 · доказательство результата",
+      "task": "Выполни L33. Приложи связный trace, переход к журналу, медленный/ошибочный случай, доказанный разрыв и исправление propagation, а также отсутствие sensitive baggage.",
+      "labCriteria": [
+        "Выполнен сценарий «OpenTelemetry: связать HTTP, PostgreSQL и журнал»; основной результат подтверждён воспроизводимой командой, тестом или отчётом.",
+        "Воспроизведён оговорённый сбой; причина доказана наблюдением, а исправление проверено повторным запуском.",
+        "README содержит прогноз, sanitized-доказательства и границу вывода; учебный стенд остановлен или очищен."
+      ],
+      "starter": "{\"evidence\": \"\", \"reflection\": \"\", \"checks\": []}",
+      "attachment": {
+        "label": "Открыть полное руководство L33",
+        "url": "/assets/devops-labs/L33.md"
+      }
+    },
+    {
+      "id": "devops-d77",
+      "day": 77,
+      "title": "C4: от alert к trace и runbook",
+      "topic": "Observability project",
+      "minutes": 120,
+      "lead": "Собери полный путь реагирования: пользовательский SLI замечает проблему, дашборд локализует её, trace и журнал объясняют участок, runbook ограничивает влияние.",
+      "course": "devops",
+      "level": 1,
+      "skill": "Observability project",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Полезная наблюдаемость образует цепочку решений, а не три независимых стека. Alert связан с SLO и runbook, dashboard показывает трафик/ошибки/latency/saturation, trace раскрывает путь, журнал даёт событие. Каждый переход должен быть выполнен на реальном контролируемом сбое."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Создай dashboard и alert, затем вызови устойчивый 5xx. Зафиксируй detection time, запрос PromQL, trace и журнал. Выполни смягчение и проверь восстановление пользовательского пути. Добавь в runbook missing data и отказ monitoring. Сравни короткий шумовой всплеск с длительным расходованием error budget."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Screenshot дашборда без alert и запуска не доказывает готовность. Если trace sampling исключает ошибку, отметь пробел. Не используйте среднюю latency как единственный gate. Наблюдаемость сама требует ресурсов, retention и ограничения доступа к данным."
+        }
+      ],
+      "reading": {
+        "book": "Google SRE Workbook",
+        "author": "Google SRE",
+        "chapter": "SLO, error budget, оповещения и инциденты",
+        "url": "https://sre.google/workbook/table-of-contents/",
+        "takeaway": "Screenshot дашборда без alert и запуска не доказывает готовность. Если trace sampling исключает ошибку, отметь пробел. Не используйте среднюю latency как единственный gate. Наблюдаемость сама требует ресурсов, retention и ограничения доступа к данным."
+      },
+      "hints": [
+        "Screenshot дашборда без alert и запуска не доказывает готовность. Если trace sampling исключает ошибку, отметь пробел. Не используйте среднюю latency как единственный gate. Наблюдаемость сама требует ресурсов, retention и ограничения доступа к данным."
+      ],
+      "kind": "choice",
+      "activityTitle": "Проверь инженерную модель",
+      "task": "Что доказывает завершение C4?",
+      "options": [
+        "Установлены Prometheus и Grafana, но ни один alert не проверен.",
+        "Есть много логов без correlation и политики приватности.",
+        "Все Pods Running во время отсутствия пользовательского ответа.",
+        "Контролируемый сбой вызывает ожидаемый alert, ведёт к dashboard/trace/log и runbook, после чего восстановление подтверждено SLI."
+      ],
+      "answer": 3,
+      "explanation": "Контролируемый сбой вызывает ожидаемый alert, ведёт к dashboard/trace/log и runbook, после чего восстановление подтверждено SLI. Screenshot дашборда без alert и запуска не доказывает готовность. Если trace sampling исключает ошибку, отметь пробел. Не используйте среднюю latency как единственный gate. Наблюдаемость сама требует ресурсов, retention и ограничения доступа к данным.",
+      "feedback": [
+        "Screenshot дашборда без alert и запуска не доказывает готовность. Если trace sampling исключает ошибку, отметь пробел. Не используйте среднюю latency как единственный gate. Наблюдаемость сама требует ресурсов, retention и ограничения доступа к данным.",
+        "Screenshot дашборда без alert и запуска не доказывает готовность. Если trace sampling исключает ошибку, отметь пробел. Не используйте среднюю latency как единственный gate. Наблюдаемость сама требует ресурсов, retention и ограничения доступа к данным.",
+        "Screenshot дашборда без alert и запуска не доказывает готовность. Если trace sampling исключает ошибку, отметь пробел. Не используйте среднюю latency как единственный gate. Наблюдаемость сама требует ресурсов, retention и ограничения доступа к данным.",
+        "Контролируемый сбой вызывает ожидаемый alert, ведёт к dashboard/trace/log и runbook, после чего восстановление подтверждено SLI. Screenshot дашборда без alert и запуска не доказывает готовность. Если trace sampling исключает ошибку, отметь пробел. Не используйте среднюю latency как единственный gate. Наблюдаемость сама требует ресурсов, retention и ограничения доступа к данным."
+      ]
+    },
+    {
+      "id": "devops-d78",
+      "day": 78,
+      "title": "Helm: chart, values, release и rollback",
+      "topic": "Helm basics",
+      "minutes": 180,
+      "lead": "Упакуй Notes API так, чтобы две среды получались из одного chart, а ошибочные значения останавливались до установки.",
+      "course": "devops",
+      "level": 3,
+      "skill": "Helm basics",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Chart содержит templates и defaults, values описывают параметры, release хранит установленную версию пакета. `helm lint` и `helm template` проверяют до кластера, schema ограничивает входы. Chart version версионирует упаковку, app version — приложение. Rollback release не отменяет внешние эффекты миграции."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Создай chart для Deployment, Service, ConfigMap и ServiceAccount. Добавь values.schema.json и проверь пустой digest. Выполни lint/template для dev/staging и сравни rendered diff. Установи dev, сделай upgrade и rollback, затем smoke. Не помещай секреты в values или rendered evidence."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Helm не делает неверный YAML безопасным автоматически. Изменение immutable selector требует отдельного плана. Hooks могут повторяться и оставлять side effects, поэтому не используются для скрытой инициализации. Rollback не восстанавливает удалённые данные."
+        }
+      ],
+      "reading": {
+        "book": "Helm documentation",
+        "author": "Helm project",
+        "chapter": "Charts, values, releases и rollback",
+        "url": "https://helm.sh/docs/",
+        "takeaway": "Helm не делает неверный YAML безопасным автоматически. Изменение immutable selector требует отдельного плана. Hooks могут повторяться и оставлять side effects, поэтому не используются для скрытой инициализации. Rollback не восстанавливает удалённые данные."
+      },
+      "hints": [
+        "Helm не делает неверный YAML безопасным автоматически. Изменение immutable selector требует отдельного плана. Hooks могут повторяться и оставлять side effects, поэтому не используются для скрытой инициализации. Rollback не восстанавливает удалённые данные."
+      ],
+      "kind": "lab",
+      "activityTitle": "Лаборатория L34 · доказательство результата",
+      "task": "Выполни L34. Приложи chart, schema, lint/template двух сред, upgrade/rollback, разбор неверного типа и immutable field, а также smoke после возврата.",
+      "labCriteria": [
+        "Выполнен сценарий «Helm: chart, values, release и rollback»; основной результат подтверждён воспроизводимой командой, тестом или отчётом.",
+        "Воспроизведён оговорённый сбой; причина доказана наблюдением, а исправление проверено повторным запуском.",
+        "README содержит прогноз, sanitized-доказательства и границу вывода; учебный стенд остановлен или очищен."
+      ],
+      "starter": "{\"evidence\": \"\", \"reflection\": \"\", \"checks\": []}",
+      "attachment": {
+        "label": "Открыть полное руководство L34",
+        "url": "/assets/devops-labs/L34.md"
+      }
+    },
+    {
+      "id": "devops-d79",
+      "day": 79,
+      "title": "Chart contract: helpers, dependencies и безопасные defaults",
+      "topic": "Собственный Helm chart",
+      "minutes": 120,
+      "lead": "Шаблон должен быть читаемым и строгим: не принимать пустой image, не публиковать секреты и не создавать лишние права.",
+      "course": "devops",
+      "level": 1,
+      "skill": "Собственный Helm chart",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Helpers устраняют повторение имён и labels, values schema задаёт типы и ограничения, dependencies добавляют внешние пакеты с закреплёнными версиями. Default должен быть безопасным для учебного запуска, а production values явно повышают требования. Сложная template logic может быть хуже отдельного маленького values контракта."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Создай helpers для name/labels/selector и не меняй selector между release без причины. Добавь `required` или schema для image, ports и resources. Проверь две среды, пустой пароль и неверный ресурс. Зафиксируй dependency versions и храни lockfile. Сравни rendered manifests с ожидаемым securityContext."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Параметризация каждого поля превращает chart в второй язык программирования. Внешняя dependency добавляет supply chain и upgrade риск. `helm template` не проверяет все admission policies и runtime отказы, поэтому нужен ограниченный install и smoke."
+        }
+      ],
+      "reading": {
+        "book": "Helm documentation",
+        "author": "Helm project",
+        "chapter": "Charts, values, releases и rollback",
+        "url": "https://helm.sh/docs/",
+        "takeaway": "Параметризация каждого поля превращает chart в второй язык программирования. Внешняя dependency добавляет supply chain и upgrade риск. `helm template` не проверяет все admission policies и runtime отказы, поэтому нужен ограниченный install и smoke."
+      },
+      "hints": [
+        "Параметризация каждого поля превращает chart в второй язык программирования. Внешняя dependency добавляет supply chain и upgrade риск. `helm template` не проверяет все admission policies и runtime отказы, поэтому нужен ограниченный install и smoke."
+      ],
+      "kind": "choice",
+      "activityTitle": "Проверь инженерную модель",
+      "task": "Какой подход к chart наиболее устойчив?",
+      "options": [
+        "Разрешить любой пустой input и подставить latest.",
+        "Минимальный values contract, schema, стабильные selectors, закреплённые dependencies, lint/template и реальный smoke.",
+        "Хранить production password в values.yaml для удобства.",
+        "Менять selector при каждом upgrade, чтобы создать новые ресурсы."
+      ],
+      "answer": 1,
+      "explanation": "Минимальный values contract, schema, стабильные selectors, закреплённые dependencies, lint/template и реальный smoke. Параметризация каждого поля превращает chart в второй язык программирования. Внешняя dependency добавляет supply chain и upgrade риск. `helm template` не проверяет все admission policies и runtime отказы, поэтому нужен ограниченный install и smoke.",
+      "feedback": [
+        "Параметризация каждого поля превращает chart в второй язык программирования. Внешняя dependency добавляет supply chain и upgrade риск. `helm template` не проверяет все admission policies и runtime отказы, поэтому нужен ограниченный install и smoke.",
+        "Минимальный values contract, schema, стабильные selectors, закреплённые dependencies, lint/template и реальный smoke. Параметризация каждого поля превращает chart в второй язык программирования. Внешняя dependency добавляет supply chain и upgrade риск. `helm template` не проверяет все admission policies и runtime отказы, поэтому нужен ограниченный install и smoke.",
+        "Параметризация каждого поля превращает chart в второй язык программирования. Внешняя dependency добавляет supply chain и upgrade риск. `helm template` не проверяет все admission policies и runtime отказы, поэтому нужен ограниченный install и smoke.",
+        "Параметризация каждого поля превращает chart в второй язык программирования. Внешняя dependency добавляет supply chain и upgrade риск. `helm template` не проверяет все admission policies и runtime отказы, поэтому нужен ограниченный install и smoke."
+      ]
+    },
+    {
+      "id": "devops-d80",
+      "day": 80,
+      "title": "C5: один образ, один chart, разные environments",
+      "topic": "Helm и multi-environment CD",
+      "minutes": 120,
+      "lead": "Продвигай проверенный digest через среды, меняя только объявленные values и сохраняя доказательство каждого перехода.",
+      "course": "devops",
+      "level": 1,
+      "skill": "Helm и multi-environment CD",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Multi-environment выпуск использует общий chart и artifact identity. CI создаёт образ, CD обновляет values/config на новый digest, staging smoke подтверждает, production получает тот же digest. Values diff должен быть небольшим и проверяемым. Release record связывает app commit, chart/config commit и environment."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Собери pipeline render/lint для всех сред, затем staging install/upgrade и smoke. Production promotion использует тот же digest и защищённый approval. Выпусти ошибку, наблюдай и верни предыдущий digest. Проверь, что ресурсы и replicas различаются только по оговорённым values, а секреты не попали в template output."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Пересборка image для production нарушает build once. Общие values могут случайно изменить staging при production release. Helm rollback не отменяет миграцию. Ручная правка live cluster создаёт drift и не должна быть скрытым источником конфигурации."
+        }
+      ],
+      "reading": {
+        "book": "Helm documentation",
+        "author": "Helm project",
+        "chapter": "Charts, values, releases и rollback",
+        "url": "https://helm.sh/docs/",
+        "takeaway": "Пересборка image для production нарушает build once. Общие values могут случайно изменить staging при production release. Helm rollback не отменяет миграцию. Ручная правка live cluster создаёт drift и не должна быть скрытым источником конфигурации."
+      },
+      "hints": [
+        "Пересборка image для production нарушает build once. Общие values могут случайно изменить staging при production release. Helm rollback не отменяет миграцию. Ручная правка live cluster создаёт drift и не должна быть скрытым источником конфигурации."
+      ],
+      "kind": "choice",
+      "activityTitle": "Проверь инженерную модель",
+      "task": "Что должно остаться неизменным при promotion staging → production?",
+      "options": [
+        "Digest проверенного образа и внутренняя логика chart; меняются только разрешённые environment values и release metadata.",
+        "Список runtime packages, потому что production собирает заново.",
+        "Image tag latest без проверки содержимого.",
+        "Секреты, которые записываются в общий values файл."
+      ],
+      "answer": 0,
+      "explanation": "Digest проверенного образа и внутренняя логика chart; меняются только разрешённые environment values и release metadata. Пересборка image для production нарушает build once. Общие values могут случайно изменить staging при production release. Helm rollback не отменяет миграцию. Ручная правка live cluster создаёт drift и не должна быть скрытым источником конфигурации.",
+      "feedback": [
+        "Digest проверенного образа и внутренняя логика chart; меняются только разрешённые environment values и release metadata. Пересборка image для production нарушает build once. Общие values могут случайно изменить staging при production release. Helm rollback не отменяет миграцию. Ручная правка live cluster создаёт drift и не должна быть скрытым источником конфигурации.",
+        "Пересборка image для production нарушает build once. Общие values могут случайно изменить staging при production release. Helm rollback не отменяет миграцию. Ручная правка live cluster создаёт drift и не должна быть скрытым источником конфигурации.",
+        "Пересборка image для production нарушает build once. Общие values могут случайно изменить staging при production release. Helm rollback не отменяет миграцию. Ручная правка live cluster создаёт drift и не должна быть скрытым источником конфигурации.",
+        "Пересборка image для production нарушает build once. Общие values могут случайно изменить staging при production release. Helm rollback не отменяет миграцию. Ручная правка live cluster создаёт drift и не должна быть скрытым источником конфигурации."
+      ]
+    }
+  ]
+}

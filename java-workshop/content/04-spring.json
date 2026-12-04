@@ -190,6 +190,572 @@
         "url": "https://www.manning.com/preview/spring-start-here-second-edition/chapter-16",
         "takeaway": "Тест контроллера проверяет сразу несколько частей веб-приложения. Через MockMvc можно проследить преобразование запроса в вызов Java и результат его обратного преобразования в HTTP-ответ."
       }
+    },
+    {
+      "id": "spring-retry-predict",
+      "title": "Практикум · Повторная бронь: запрос и ответ",
+      "topic": "Практикум · Повторная бронь",
+      "minutes": 15,
+      "lead": "Покупатель нажал «Купить», ответ потерялся в сети, и он нажал снова. Сопоставь запросы и ответы учебной кассы.",
+      "theory": [
+        {
+          "title": "Ключ идемпотентности",
+          "text": "Клиент придумывает ключ операции — например K-77 — и шлёт его в заголовке Idempotency-Key. Касса запоминает ключ вместе с результатом. Повтор с тем же ключом и телом не создаёт новую бронь, а возвращает прежний ответ.",
+          "diagram": [
+            "Покупатель · K-77",
+            "Касса · журнал ключей",
+            "Первый запрос → 201, B-101",
+            "Повтор → 200, B-101"
+          ]
+        },
+        {
+          "title": "Ключ — это обещание о теле",
+          "text": "Ключ означает «та же самая операция». Если с ключом K-77 приходит другое место, касса не угадывает намерение: она отвечает 409 Conflict, и спор решает человек или клиентская логика."
+        },
+        {
+          "title": "Где кончается память",
+          "text": "Журнал ключей в памяти процесса не переживает перезапуск кассы. После рестарта повтор K-77 выглядит как новый запрос. Долговременная гарантия требует хранить ключ в базе — это тема защиты решения."
+        }
+      ],
+      "task": "Учебная касса принимает POST /bookings с заголовком Idempotency-Key и местом в теле. Первый запрос с новым ключом оформляет бронь и отвечает 201 с её идентификатором. Повтор с тем же ключом и телом возвращает 200 и прежний идентификатор. Предскажи ответы в четырёх случаях.",
+      "kind": "cases",
+      "cases": [
+        {
+          "id": "first",
+          "label": "Первый запрос: K-77, место A7",
+          "options": [
+            "201 и новый идентификатор брони",
+            "200 и существующий идентификатор",
+            "409 Conflict"
+          ]
+        },
+        {
+          "id": "retry",
+          "label": "Ответ потерян в сети. Повтор: K-77, место A7",
+          "options": [
+            "201 и тот же идентификатор",
+            "200 и тот же идентификатор",
+            "201 и новый идентификатор"
+          ]
+        },
+        {
+          "id": "changed-body",
+          "label": "Повтор: K-77, но место B3",
+          "options": [
+            "200 и прежний идентификатор",
+            "201 и новый идентификатор",
+            "409 Conflict"
+          ]
+        },
+        {
+          "id": "after-restart",
+          "label": "Касса перезапущена, журнал ключей был только в памяти. Повтор: K-77, место A7",
+          "options": [
+            "200 и прежний идентификатор",
+            "201 и новый идентификатор",
+            "409 Conflict"
+          ]
+        }
+      ],
+      "answer": [
+        0,
+        1,
+        2,
+        1
+      ],
+      "feedback": [
+        "Новый ключ — новая операция: касса оформляет бронь и отвечает 201.",
+        "Повтор с тем же ключом и телом возвращает прежний результат со статусом 200: бронь уже существует.",
+        "Тот же ключ с другим телом — противоречие. Касса отвечает 409 и ничего не меняет.",
+        "Журнал в памяти не переживает перезапуск: ключ забыт, повтор выглядит новым запросом. Гарантия требует хранения ключа в базе."
+      ],
+      "starter": "{}",
+      "hints": [
+        "Различай три ситуации: новый ключ, повтор с тем же телом, повтор с другим телом.",
+        "Спроси себя, что именно касса помнит после перезапуска."
+      ],
+      "reading": {
+        "book": "RFC 9110 · HTTP Semantics",
+        "author": "IETF",
+        "chapter": "9.2.2. Idempotent Methods",
+        "url": "https://httpwg.org/specs/rfc9110.html#idempotent.methods",
+        "takeaway": "POST не идемпотентен по спецификации: повтор может оформить вторую бронь. Ключ идемпотентности — соглашение, которое возвращает повтору безопасность."
+      },
+      "level": 1,
+      "skill": "Ключ идемпотентности"
+    },
+    {
+      "id": "spring-retry-test",
+      "title": "Практикум · MockMvc-тест на повтор",
+      "topic": "Практикум · Повторная бронь",
+      "minutes": 30,
+      "lead": "Контроллер кассы обещает: повтор с тем же ключом вернёт прежнюю бронь. Напиши тест, который держит это обещание.",
+      "theory": [
+        {
+          "title": "Контракт вместо кнопки",
+          "text": "MockMvc поднимает контроллер без сервера и сети: standaloneSetup принимает экземпляр, perform выполняет запрос, andExpect проверяет статус, а тело ответа читается из результата. Тест видит ровно то, что увидел бы клиент.",
+          "code": "var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\nString body = mvc.perform(post(\"/bookings\")\n        .header(\"Idempotency-Key\", \"K-1\")\n        .contentType(MediaType.TEXT_PLAIN).content(\"A7\"))\n    .andExpect(status().isCreated())\n    .andReturn().getResponse().getContentAsString();"
+        },
+        {
+          "title": "Что фиксирует тест",
+          "text": "Контракт повтора — три наблюдаемых факта: первый запрос отвечает 201, повтор отвечает 200, идентификаторы в телах совпадают. Тест, проверяющий только статус, пропустит вторую броню; тест, проверяющий только тело, пропустит неверный статус."
+        }
+      ],
+      "task": "Проверяемый класс — контроллер учебной кассы. Допиши тесты: повтор с тем же ключом и телом возвращает прежний идентификатор брони, а запрос с новым ключом оформляет новую. При проверке твои тесты прогонят на исправной кассе и на двух версиях с дефектами; балл равен доле пойманных дефектов.",
+      "kind": "junit",
+      "springMvc": true,
+      "subject": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.atomic.AtomicLong;\n\n@RestController\npublic class TicketOffice {\n    private final Map<String, String> byKey = new ConcurrentHashMap<>();\n    private final AtomicLong next = new AtomicLong(100);\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestHeader(\"Idempotency-Key\") String key,\n                                       @RequestBody String seat) {\n        String known = byKey.get(key);\n        if (known != null) {\n            return ResponseEntity.ok(known);\n        }\n        String id = \"B-\" + next.incrementAndGet();\n        byKey.put(key, id);\n        return ResponseEntity.status(201).body(id);\n    }\n}\n",
+      "starter": "import org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.junit.jupiter.api.Assertions.*;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void retryReturnsSameBooking() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        // Первый запрос: POST /bookings, заголовок Idempotency-Key: K-1, тело A7.\n        // Повтор с тем же ключом и телом.\n        // Сравни статусы и идентификаторы броней в телах ответов.\n    }\n}\n",
+      "solution": "import org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.junit.jupiter.api.Assertions.*;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void retryReturnsSameBooking() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        String first = mvc.perform(post(\"/bookings\")\n                        .header(\"Idempotency-Key\", \"K-1\")\n                        .contentType(MediaType.TEXT_PLAIN).content(\"A7\"))\n                .andExpect(status().isCreated())\n                .andReturn().getResponse().getContentAsString();\n        String retry = mvc.perform(post(\"/bookings\")\n                        .header(\"Idempotency-Key\", \"K-1\")\n                        .contentType(MediaType.TEXT_PLAIN).content(\"A7\"))\n                .andExpect(status().isOk())\n                .andReturn().getResponse().getContentAsString();\n        assertEquals(first, retry, \"Повтор с тем же ключом возвращает прежний идентификатор брони\");\n    }\n\n    @Test void newKeyCreatesNewBooking() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        String first = mvc.perform(post(\"/bookings\")\n                        .header(\"Idempotency-Key\", \"K-1\")\n                        .contentType(MediaType.TEXT_PLAIN).content(\"A7\"))\n                .andReturn().getResponse().getContentAsString();\n        String other = mvc.perform(post(\"/bookings\")\n                        .header(\"Idempotency-Key\", \"K-2\")\n                        .contentType(MediaType.TEXT_PLAIN).content(\"A7\"))\n                .andReturn().getResponse().getContentAsString();\n        assertNotEquals(first, other, \"Новый ключ оформляет новую бронь\");\n    }\n}\n",
+      "mutants": [
+        {
+          "name": "Повтор оформляет вторую бронь",
+          "source": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.atomic.AtomicLong;\n\n@RestController\npublic class TicketOffice {\n    private final Map<String, String> byKey = new ConcurrentHashMap<>();\n    private final AtomicLong next = new AtomicLong(100);\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestHeader(\"Idempotency-Key\") String key,\n                                       @RequestBody String seat) {\n        String id = \"B-\" + next.incrementAndGet();\n        byKey.put(key, id);\n        return ResponseEntity.status(201).body(id);\n    }\n}\n",
+          "feedback": "Касса игнорирует ключ и создаёт новую бронь. Сравни идентификатор первого ответа и повтора."
+        },
+        {
+          "name": "Повтор отвечает статусом 201",
+          "source": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.atomic.AtomicLong;\n\n@RestController\npublic class TicketOffice {\n    private final Map<String, String> byKey = new ConcurrentHashMap<>();\n    private final AtomicLong next = new AtomicLong(100);\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestHeader(\"Idempotency-Key\") String key,\n                                       @RequestBody String seat) {\n        String known = byKey.get(key);\n        if (known != null) {\n            return ResponseEntity.status(201).body(known);\n        }\n        String id = \"B-\" + next.incrementAndGet();\n        byKey.put(key, id);\n        return ResponseEntity.status(201).body(id);\n    }\n}\n",
+          "feedback": "Идентификатор верный, но статус повтора говорит «создано». Проверь статус каждого ответа отдельно."
+        }
+      ],
+      "hints": [
+        "getContentAsString() возвращает тело ответа строкой — это и есть идентификатор брони.",
+        "Нужны два акта проверки: assertEquals для тел, andExpect для статусов.",
+        "Второй тест: тот же запрос с ключом K-2 должен дать другой идентификатор."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "MockMvc",
+        "url": "https://docs.spring.io/spring-framework/reference/testing/mockmvc.html",
+        "takeaway": "MockMvc выполняет запрос через весь механизм Spring MVC без сети: статус, заголовки и тело проверяются так, как их увидит клиент."
+      },
+      "level": 2,
+      "skill": "MockMvc-контракт повтора"
+    },
+    {
+      "id": "spring-retry-defects",
+      "title": "Практикум · Два дефекта контроллера",
+      "topic": "Практикум · Повторная бронь",
+      "minutes": 35,
+      "lead": "В поддержке два отчёта: «клиент нажал дважды — купил дважды» и «касса выдала чужую бронь на изменённый запрос». Напиши тесты, которые ловят оба дефекта.",
+      "theory": [
+        {
+          "title": "Разбор первого отчёта",
+          "text": "«Нажал дважды — купил дважды» означает: повтор с тем же ключом создал новую бронь. Контроллер либо не читает ключ, либо не сравнивает его с журналом. Тест-ловушка: два запроса с одним ключом, сравнение идентификаторов."
+        },
+        {
+          "title": "Разбор второго отчёта",
+          "text": "«Выдала чужую бронь» означает: ключ совпал, тело изменилось, а касса вернула прежний ответ как ни в чём не бывало. Ключ идемпотентности — обещание о той же операции; другое место с тем же ключом обязано дать 409. Тест-ловушка: K-1 с A7, затем K-1 с B3, ожидание 409.",
+          "diagram": [
+            "K-77 · A7 → 201, B-101",
+            "K-77 · B3 → 409",
+            "Бронь B-101 не изменилась"
+          ]
+        }
+      ],
+      "task": "Проверяемый класс — контроллер с полным контрактом повторов. Напиши тесты для обоих дефектов из отчётов. Твои тесты должны проходить на исправной кассе и падать на версиях с каждым из дефектов: вторая бронь вместо повтора и старый ответ на изменённое тело.",
+      "kind": "junit",
+      "springMvc": true,
+      "subject": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.atomic.AtomicLong;\n\n@RestController\npublic class TicketOffice {\n    private record Held(String seat, String id) {}\n\n    private final Map<String, Held> byKey = new ConcurrentHashMap<>();\n    private final AtomicLong next = new AtomicLong(100);\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestHeader(\"Idempotency-Key\") String key,\n                                       @RequestBody String seat) {\n        Held known = byKey.get(key);\n        if (known != null) {\n            if (!known.seat().equals(seat)) {\n                return ResponseEntity.status(409).body(\"CONFLICT\");\n            }\n            return ResponseEntity.ok(known.id());\n        }\n        String id = \"B-\" + next.incrementAndGet();\n        byKey.put(key, new Held(seat, id));\n        return ResponseEntity.status(201).body(id);\n    }\n}\n",
+      "starter": "import org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.junit.jupiter.api.Assertions.*;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void retrySameKeySameSeatReturnsSameBooking() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        // Повтор с тем же ключом и телом возвращает прежний идентификатор.\n    }\n\n    @Test void sameKeyWithDifferentSeatIsConflict() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        // Ключ K-1 уже использован для A7. Повтор K-1 с местом B3 → 409.\n    }\n}\n",
+      "solution": "import org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.junit.jupiter.api.Assertions.*;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void retrySameKeySameSeatReturnsSameBooking() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        String first = mvc.perform(post(\"/bookings\")\n                        .header(\"Idempotency-Key\", \"K-1\")\n                        .contentType(MediaType.TEXT_PLAIN).content(\"A7\"))\n                .andExpect(status().isCreated())\n                .andReturn().getResponse().getContentAsString();\n        String retry = mvc.perform(post(\"/bookings\")\n                        .header(\"Idempotency-Key\", \"K-1\")\n                        .contentType(MediaType.TEXT_PLAIN).content(\"A7\"))\n                .andExpect(status().isOk())\n                .andReturn().getResponse().getContentAsString();\n        assertEquals(first, retry, \"Повтор возвращает прежнюю бронь, а не оформляет новую\");\n    }\n\n    @Test void sameKeyWithDifferentSeatIsConflict() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        mvc.perform(post(\"/bookings\")\n                        .header(\"Idempotency-Key\", \"K-1\")\n                        .contentType(MediaType.TEXT_PLAIN).content(\"A7\"))\n                .andExpect(status().isCreated());\n        mvc.perform(post(\"/bookings\")\n                        .header(\"Idempotency-Key\", \"K-1\")\n                        .contentType(MediaType.TEXT_PLAIN).content(\"B3\"))\n                .andExpect(status().isConflict());\n    }\n}\n",
+      "mutants": [
+        {
+          "name": "Вторая бронь вместо повтора",
+          "source": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.atomic.AtomicLong;\n\n@RestController\npublic class TicketOffice {\n    private record Held(String seat, String id) {}\n\n    private final Map<String, Held> byKey = new ConcurrentHashMap<>();\n    private final AtomicLong next = new AtomicLong(100);\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestHeader(\"Idempotency-Key\") String key,\n                                       @RequestBody String seat) {\n        String id = \"B-\" + next.incrementAndGet();\n        byKey.put(key, new Held(seat, id));\n        return ResponseEntity.status(201).body(id);\n    }\n}\n",
+          "feedback": "Повтор с тем же ключом оформил новую бронь. Сравни идентификаторы первого ответа и повтора."
+        },
+        {
+          "name": "Старый ответ на изменённое тело",
+          "source": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\nimport java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\nimport java.util.concurrent.atomic.AtomicLong;\n\n@RestController\npublic class TicketOffice {\n    private record Held(String seat, String id) {}\n\n    private final Map<String, Held> byKey = new ConcurrentHashMap<>();\n    private final AtomicLong next = new AtomicLong(100);\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestHeader(\"Idempotency-Key\") String key,\n                                       @RequestBody String seat) {\n        Held known = byKey.get(key);\n        if (known != null) {\n            return ResponseEntity.ok(known.id());\n        }\n        String id = \"B-\" + next.incrementAndGet();\n        byKey.put(key, new Held(seat, id));\n        return ResponseEntity.status(201).body(id);\n    }\n}\n",
+          "feedback": "Ключ K-1 с местом B3 получил бронь для A7. Добавь запрос с тем же ключом и другим местом и жди 409."
+        }
+      ],
+      "hints": [
+        "Первый дефект ловится сравнением тел двух ответов с одним ключом.",
+        "Второй дефект ловится запросом с тем же ключом и другим телом: ожидай status().isConflict().",
+        "Прогони тесты на исправной кассе пробным запуском — оба должны пройти."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "MockMvc · Defining Expectations",
+        "url": "https://docs.spring.io/spring-framework/reference/testing/mockmvc.html",
+        "takeaway": "Ожидания статуса и содержимого фиксируют контракт: тест падает ровно тогда, когда контроллер нарушает обещание, видимое клиенту."
+      },
+      "level": 3,
+      "skill": "Тесты на дефекты повтора"
+    },
+    {
+      "id": "spring-retry-defense",
+      "title": "Практикум · Контракт повторов",
+      "topic": "Практикум · Повторная бронь",
+      "minutes": 25,
+      "lead": "Согласуй с клиентом контракт повторов: что обещает касса при потере ответа и что она помнит после перезапуска.",
+      "theory": [
+        {
+          "title": "Два честных контракта",
+          "text": "Первый: клиент хранит ключ брони и повторяет запрос; касса хранит ключ в базе и на повтор отвечает прежним результатом. Второй: продажа в два вызова — бронь создаётся одним запросом и подтверждается другим; повтор первого безопасен сам по себе. Оба выдерживают потерю ответа, но по-разному делят ответственность.",
+          "diagram": [
+            "Покупатель",
+            "Касса · журнал в PostgreSQL",
+            "Потерянный ответ",
+            "Повтор → прежний результат"
+          ]
+        },
+        {
+          "title": "Что предъявить на разборе",
+          "text": "Гарантию защищают факты, а не намерения: HTTP-протокол пары «запрос — ответ», состояние журнала ключей до и после перезапуска и условие, при котором обещание перестаёт действовать."
+        }
+      ],
+      "task": "Заполни карточку решения: выбери контракт повторов, согласуй с ним поведение при перезапуске, цену и условие пересмотра. В свободном поле опиши, какой протокол и какое состояние кассы ты предъявишь на разборе инцидента с потерянным ответом. Обе обоснованные позиции получают полный балл.",
+      "kind": "cases",
+      "adr": {
+        "context": "Мобильный клиент продаёт билеты, сеть теряет ответы, кассу перезапускают при каждом выпуске. Повторная продажа одного кресла недопустима. Команда клиента готова хранить ключ брони; команда кассы готова хранить журнал в PostgreSQL или ввести явное подтверждение."
+      },
+      "cases": [
+        {
+          "id": "predict",
+          "label": "Ответ на первый запрос потерян. Клиент повторяет с тем же ключом и телом",
+          "options": [
+            "Касса оформит вторую бронь",
+            "Касса вернёт прежний идентификатор"
+          ]
+        },
+        {
+          "id": "decision",
+          "label": "Контракт повторов",
+          "options": [
+            "Клиент хранит ключ; касса хранит журнал ключей в PostgreSQL",
+            "Продажа в два вызова: бронь, затем явное подтверждение"
+          ]
+        },
+        {
+          "id": "restart",
+          "label": "Что переживает перезапуск кассы",
+          "options": [
+            "Журнал в базе: повтор после рестарта вернёт прежний идентификатор",
+            "Незавершённая бронь: повтор подтверждения безопасен без журнала"
+          ]
+        },
+        {
+          "id": "cost",
+          "label": "Какую цену принимаем",
+          "options": [
+            "Таблица ключей, её очистка и место в каждой транзакции",
+            "Висячие брони: нужен таймер истечения и возврат кресел"
+          ]
+        },
+        {
+          "id": "review",
+          "label": "Когда пересмотреть выбор",
+          "options": [
+            "Журнал ключей разросся быстрее продаж или замедлил оформление",
+            "Клиенты массово не доводят продажу до подтверждения"
+          ]
+        }
+      ],
+      "answer": [
+        [
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "feedback": [
+        [
+          "Журнал в базе возвращает прежний идентификатор: вторая бронь не создаётся.",
+          "Фиксируем ключ в PostgreSQL: журнал переживает перезапуск кассы.",
+          "После рестарта касса читает журнал из базы и узнаёт повтор.",
+          "Принятая цена: хранение и очистка таблицы ключей, запись в каждой транзакции.",
+          "Пересмотр по измерению: журнал стал заметной долей записей и времени оформления."
+        ],
+        [
+          "Подтверждение идемпотентно: повтор вернёт то же состояние брони.",
+          "Фиксируем два вызова: создание брони и её явное подтверждение.",
+          "Неподтверждённая бронь не продаётся: повтор подтверждения не меняет результат.",
+          "Принятая цена: висячие брони держат кресла до истечения таймера.",
+          "Пересмотр по измерению: доля неподтверждённых броней съедает доступные места."
+        ]
+      ],
+      "starter": "{}",
+      "hints": [
+        "Сформулируй, что именно хранит каждая сторона и что переживает перезапуск.",
+        "Каждый контракт назови границу гарантии: при каком событии обещание перестаёт действовать."
+      ],
+      "reading": {
+        "book": "Patterns of Distributed Systems",
+        "author": "Unmesh Joshi · martinfowler.com",
+        "chapter": "Idempotent Receiver",
+        "url": "https://martinfowler.com/articles/patterns-of-distributed-systems/idempotent-receiver.html",
+        "takeaway": "Получатель распознает повтор по ключу и отвечает прежним результатом. Узнавание возможно, пока журнал жив — поэтому контракт фиксирует и срок хранения ключа."
+      },
+      "level": 4,
+      "skill": "Контракт повторов и гарантия"
+    },
+    {
+      "id": "spring-validation-mvc",
+      "title": "Практикум · Валидация места в контроллере",
+      "topic": "Практикум · Контракт и тесты",
+      "level": 2,
+      "skill": "MockMvc-тесты валидации входа",
+      "minutes": 25,
+      "lead": "Касса принимает только A1, A2, B1, B2. Напиши тесты, которые не пускают неизвестное место и проверяют контракт ошибки.",
+      "theory": [
+        {
+          "title": "Ошибка входа — часть контракта",
+          "text": "Контроллер отвечает 422 с телом invalid_seat на неизвестное место. Тест фиксирует и статус, и код ошибки: замена 422 на 400 или потеря кода меняет поведение клиента. Успешный запрос тоже нужен: валидация не должна отбрасывать допустимые места."
+        }
+      ],
+      "task": "Допиши два теста: допустимое место A1 даёт 201, неизвестное Z9 — 422 и тело invalid_seat. Твои тесты прогонят на исправном контроллере и на двух версиях: валидация отключена и статус заменён на 400.",
+      "kind": "junit",
+      "springMvc": true,
+      "subject": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\nimport java.util.Set;\n\n@RestController\npublic class TicketOffice {\n    private static final Set<String> SEATS = Set.of(\"A1\", \"A2\", \"B1\", \"B2\");\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestBody String seat) {\n        if (!SEATS.contains(seat)) {\n            return ResponseEntity.unprocessableEntity().body(\"invalid_seat\");\n        }\n        return ResponseEntity.status(201).body(\"B-101\");\n    }\n}\n",
+      "starter": "import org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void validSeatIsCreated() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        // POST /bookings с телом A1 → 201.\n    }\n\n    @Test void unknownSeatIsRejected() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        // POST /bookings с телом Z9 → 422 и тело invalid_seat.\n    }\n}\n",
+      "solution": "import org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void validSeatIsCreated() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        mvc.perform(post(\"/bookings\").contentType(MediaType.TEXT_PLAIN).content(\"A1\"))\n                .andExpect(status().isCreated());\n    }\n\n    @Test void unknownSeatIsRejected() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice()).build();\n        mvc.perform(post(\"/bookings\").contentType(MediaType.TEXT_PLAIN).content(\"Z9\"))\n                .andExpect(status().isUnprocessableEntity())\n                .andExpect(content().string(\"invalid_seat\"));\n    }\n}\n",
+      "mutants": [
+        {
+          "name": "Валидация отключена",
+          "source": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\nimport java.util.Set;\n\n@RestController\npublic class TicketOffice {\n    private static final Set<String> SEATS = Set.of(\"A1\", \"A2\", \"B1\", \"B2\");\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestBody String seat) {\n        return ResponseEntity.status(201).body(\"B-101\");\n    }\n}\n",
+          "feedback": "Неизвестное место должно отклоняться: добавь запрос Z9 и проверь 422."
+        },
+        {
+          "name": "400 вместо 422",
+          "source": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\nimport java.util.Set;\n\n@RestController\npublic class TicketOffice {\n    private static final Set<String> SEATS = Set.of(\"A1\", \"A2\", \"B1\", \"B2\");\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestBody String seat) {\n        if (!SEATS.contains(seat)) {\n            return ResponseEntity.badRequest().body(\"invalid_seat\");\n        }\n        return ResponseEntity.status(201).body(\"B-101\");\n    }\n}\n",
+          "feedback": "Контракт требует именно 422: проверяй статус через status().isUnprocessableEntity()."
+        }
+      ],
+      "hints": [
+        "status().isUnprocessableEntity() — это 422.",
+        "content().string(\"invalid_seat\") проверяет тело ошибки целиком."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "MockMvc · Defining Expectations",
+        "url": "https://docs.spring.io/spring-framework/reference/testing/mockmvc.html",
+        "takeaway": "Статус и тело ошибки проверяются так же строго, как успешный ответ: контракт валидации — часть API."
+      }
+    },
+    {
+      "id": "spring-exception-handler",
+      "title": "Практикум · Исключение как ответ 409",
+      "topic": "Практикум · Контракт и тесты",
+      "level": 3,
+      "skill": "Тест обработчика исключений контроллера",
+      "minutes": 25,
+      "lead": "Занятое кресло бросает SeatTaken, а клиент должен получить 409 seat_taken. Напиши тест на обработчик.",
+      "theory": [
+        {
+          "title": "Исключение пересекает границу HTTP",
+          "text": "@ExceptionHandler в @RestControllerAdvice превращает исключение контроллера в HTTP-ответ. В тесте обработчик регистрируется явно: setControllerAdvice(new TicketOffice.Errors()). Без обработчика исключение улетает в 500, и клиент теряет и код, и смысл ошибки.",
+          "code": "var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice())\n        .setControllerAdvice(new TicketOffice.Errors()).build();"
+        }
+      ],
+      "task": "Допиши тест: POST с местом A1 даёт 409 и тело seat_taken, POST с местом A2 — 201. Твой тест прогонят на исправной кассе, на версии с другим кодом ошибки в теле и на версии, где обработчик отвечает 500.",
+      "kind": "junit",
+      "springMvc": true,
+      "subject": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\n\n@RestController\npublic class TicketOffice {\n    public static class SeatTaken extends RuntimeException {}\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestBody String seat) {\n        if (\"A1\".equals(seat)) throw new SeatTaken();\n        return ResponseEntity.status(201).body(\"B-101\");\n    }\n\n    @RestControllerAdvice\n    public static class Errors {\n        @ExceptionHandler(SeatTaken.class)\n        public ResponseEntity<String> seatTaken() {\n            return ResponseEntity.status(409).body(\"seat_taken\");\n        }\n    }\n}\n",
+      "starter": "import org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void takenSeatBecomesConflict() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice())\n                .setControllerAdvice(new TicketOffice.Errors()).build();\n        // POST /bookings с телом A1 → 409 и тело seat_taken.\n        // POST /bookings с телом A2 → 201.\n    }\n}\n",
+      "solution": "import org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\npublic class TicketOfficeTest {\n    @Test void takenSeatBecomesConflict() throws Exception {\n        var mvc = MockMvcBuilders.standaloneSetup(new TicketOffice())\n                .setControllerAdvice(new TicketOffice.Errors()).build();\n        mvc.perform(post(\"/bookings\").contentType(MediaType.TEXT_PLAIN).content(\"A1\"))\n                .andExpect(status().isConflict())\n                .andExpect(content().string(\"seat_taken\"));\n        mvc.perform(post(\"/bookings\").contentType(MediaType.TEXT_PLAIN).content(\"A2\"))\n                .andExpect(status().isCreated());\n    }\n}\n",
+      "mutants": [
+        {
+          "name": "Другой код ошибки в теле",
+          "source": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\n\n@RestController\npublic class TicketOffice {\n    public static class SeatTaken extends RuntimeException {}\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestBody String seat) {\n        if (\"A1\".equals(seat)) throw new SeatTaken();\n        return ResponseEntity.status(201).body(\"B-101\");\n    }\n\n    @RestControllerAdvice\n    public static class Errors {\n        @ExceptionHandler(SeatTaken.class)\n        public ResponseEntity<String> seatTaken() {\n            return ResponseEntity.status(409).body(\"seat_busy\");\n        }\n    }\n}\n",
+          "feedback": "Статус верный, но тело другое. Проверь content().string(\"seat_taken\")."
+        },
+        {
+          "name": "Обработчик отвечает 500",
+          "source": "import org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\n\n@RestController\npublic class TicketOffice {\n    public static class SeatTaken extends RuntimeException {}\n\n    @PostMapping(\"/bookings\")\n    public ResponseEntity<String> book(@RequestBody String seat) {\n        if (\"A1\".equals(seat)) throw new SeatTaken();\n        return ResponseEntity.status(201).body(\"B-101\");\n    }\n\n    @RestControllerAdvice\n    public static class Errors {\n        @ExceptionHandler(SeatTaken.class)\n        public ResponseEntity<String> seatTaken() {\n            return ResponseEntity.status(500).body(\"seat_taken\");\n        }\n    }\n}\n",
+          "feedback": "Исключение должно стать ответом 409, а не 500: проверь статус ответа на A1."
+        }
+      ],
+      "hints": [
+        "Обработчик подключается через setControllerAdvice при построении MockMvc.",
+        "Проверь и ошибку A1, и успех A2: обработчик не должен ломать нормальный путь."
+      ],
+      "reading": {
+        "book": "Spring Framework Reference",
+        "author": "Spring",
+        "chapter": "Web MVC · Exception Resolution",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-servlet/exceptionhandlers.html",
+        "takeaway": "@ExceptionHandler отображает тип исключения на HTTP-ответ. Несовпадение типа оставляет исключение без обработки."
+      }
+    },
+    {
+      "id": "spring-slice-vs-port",
+      "title": "Практикум · Узкий тест и запуск приложения",
+      "topic": "Практикум · Контракт и тесты",
+      "level": 3,
+      "skill": "Выбор проверки под класс дефекта",
+      "minutes": 20,
+      "lead": "Узкий тест зелёный, приложение не стартует. Разбери, какие дефекты ловит только полный контекст или реальный порт.",
+      "theory": [
+        {
+          "title": "У узкого теста есть слепые зоны",
+          "text": "MockMvc standalone создаёт контроллер вручную: он не собирает контекст, не читает конфигурацию и не открывает порт. Поэтому отсутствующий бин, занятый порт и неверная настройка потоков проходят узкий тест незамеченными. Полный запуск приложения и запрос на реальный порт ловят то, что срез не видит.",
+          "diagram": [
+            "Срез: метод и маппинг",
+            "Контекст: бины и свойства",
+            "Порт: сеть и потоки"
+          ]
+        }
+      ],
+      "task": "Для каждого дефекта выбери минимальную проверку, которая его обнаружит.",
+      "kind": "cases",
+      "cases": [
+        {
+          "id": "missing-bean",
+          "label": "Контроллер требует BookingService, а @Service забыт",
+          "options": [
+            "Запуск полного контекста: NoSuchBeanDefinitionException",
+            "standaloneSetup с new TicketOffice()",
+            "Проверка только статуса 201"
+          ]
+        },
+        {
+          "id": "port",
+          "label": "Порт 8080 уже занят другим процессом",
+          "options": [
+            "Запуск приложения на реальном порту",
+            "MockMvc standalone",
+            "Компиляция тестов"
+          ]
+        },
+        {
+          "id": "json-format",
+          "label": "Дата в ответе уехала из ISO-строки в массив чисел",
+          "options": [
+            "Проверка формата тела ответа, а не только статуса",
+            "Проверка, что контекст поднялся",
+            "Проверка компиляции"
+          ]
+        },
+        {
+          "id": "threads",
+          "label": "server.tomcat.threads.max=1: касса захлёбывается под нагрузкой",
+          "options": [
+            "Серия реальных запросов на поднятый порт с измерением",
+            "Один MockMvc-вызов",
+            "Проверка application.yml глазами без запуска"
+          ]
+        }
+      ],
+      "answer": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "feedback": [
+        "Бин разрешается только при сборке контекста: узкий тест с ручным new этого не увидит.",
+        "Конфликт портов существует только при реальном открытии сокета.",
+        "Формат сериализации проверяется содержимым ответа: статус здесь не помогает.",
+        "Ограничение потоков проявляется под реальной нагрузкой на порту, а не в одиночном вызове среза."
+      ],
+      "starter": "{}",
+      "hints": [
+        "Спроси для каждого дефекта: существует ли он внутри одного метода или только в собранной системе?",
+        "Порт и потоки живут за пределами MockMvc standalone."
+      ],
+      "reading": {
+        "book": "Spring Boot Reference",
+        "author": "Spring",
+        "chapter": "Testing · Auto-configured Tests vs Full Context",
+        "url": "https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html",
+        "takeaway": "Срез проверяет часть поведения дёшево, полный контекст и порт — сборку и реальное выполнение. Дефект выбирает уровень проверки."
+      }
+    },
+    {
+      "id": "spring-config-profiles",
+      "title": "Практикум · Откуда берётся значение настройки",
+      "topic": "Практикум · Контракт и тесты",
+      "level": 1,
+      "skill": "Приоритет источников конфигурации",
+      "minutes": 20,
+      "lead": "В application.yml одно значение, в переменной окружения другое, в командной строке третье. Что увидит касса?",
+      "theory": [
+        {
+          "title": "Приоритет источников",
+          "text": "Командная строка сильнее переменных окружения, переменные окружения сильнее application.yml. Имя SERVER_TOMCAT_THREADS_MAX по relaxed binding соответствует server.tomcat.threads.max. Профильный application-prod.yml при активном prod переопределяет значения основного файла.",
+          "code": "java -jar kassa.jar --server.tomcat.threads.max=8\n# application.yml: 20, SERVER_TOMCAT_THREADS_MAX=12 → итог 8"
+        }
+      ],
+      "task": "Предскажи эффективное значение server.tomcat.threads.max в четырёх конфигурациях запуска.",
+      "kind": "cases",
+      "cases": [
+        {
+          "id": "yaml-only",
+          "label": "Только application.yml: 20",
+          "options": [
+            "20",
+            "12",
+            "8"
+          ]
+        },
+        {
+          "id": "env",
+          "label": "application.yml: 20 и SERVER_TOMCAT_THREADS_MAX=12",
+          "options": [
+            "12",
+            "20",
+            "8"
+          ]
+        },
+        {
+          "id": "cmdline",
+          "label": "application.yml: 20, переменная 12 и --server.tomcat.threads.max=8",
+          "options": [
+            "8",
+            "12",
+            "20"
+          ]
+        },
+        {
+          "id": "profile",
+          "label": "application.yml: 20, application-prod.yml: 50, активен профиль prod, без других источников",
+          "options": [
+            "50",
+            "20",
+            "12"
+          ]
+        }
+      ],
+      "answer": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "feedback": [
+        "Без внешних источников действует application.yml: 20.",
+        "Переменная окружения сильнее application.yml: 12.",
+        "Командная строка сильнее всех перечисленных: 8.",
+        "Активный профиль prod переопределяет основной файл: 50."
+      ],
+      "starter": "{}",
+      "hints": [
+        "Выпиши источники по убыванию силы: командная строка, окружение, профильный файл, основной файл.",
+        "Relaxed binding связывает SERVER_TOMCAT_THREADS_MAX с server.tomcat.threads.max."
+      ],
+      "reading": {
+        "book": "Spring Boot Reference",
+        "author": "Spring",
+        "chapter": "Externalized Configuration · Property Source Order",
+        "url": "https://docs.spring.io/spring-boot/reference/features/external-config.html",
+        "takeaway": "Значение свойства определяется самым сильным источником. Профильные документы переопределяют основной файл при активном профиле."
+      }
     }
   ]
 }

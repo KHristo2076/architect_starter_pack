@@ -7,7 +7,11 @@ CREATE ROLE tf_evening LOGIN CONNECTION LIMIT 4;
 CREATE ROLE tf_quiet LOGIN CONNECTION LIMIT 4;
 CREATE ROLE tf_race LOGIN CONNECTION LIMIT 8;
 CREATE ROLE tf_builder LOGIN CONNECTION LIMIT 4;
+CREATE ROLE tf_jan_demo LOGIN CONNECTION LIMIT 4;
+CREATE ROLE tf_jan_shift LOGIN CONNECTION LIMIT 4;
+CREATE ROLE tf_jan_edge LOGIN CONNECTION LIMIT 4;
 GRANT CONNECT ON DATABASE workshop TO tf_demo, tf_evening, tf_quiet, tf_race, tf_builder;
+GRANT CONNECT ON DATABASE workshop TO tf_jan_demo, tf_jan_shift, tf_jan_edge;
 GRANT TEMPORARY ON DATABASE workshop TO tf_builder;
 
 CREATE SCHEMA demo;
@@ -47,6 +51,45 @@ CREATE TABLE experiment.seats (run_id uuid PRIMARY KEY, holder text, created_at 
 GRANT USAGE ON SCHEMA experiment TO tf_race;
 GRANT SELECT, INSERT, UPDATE, DELETE ON experiment.seats TO tf_race;
 ALTER ROLE tf_race SET search_path TO pg_catalog, experiment;
+
+CREATE SCHEMA jan_demo;
+SET LOCAL search_path TO jan_demo;
+\i /opt/workshop-pg/tables.sql
+INSERT INTO events VALUES (10,'Северное сияние'),(11,'Тихий час');
+INSERT INTO seats VALUES (10,'A1',15000),(10,'A2',15000),(11,'A1',12000);
+INSERT INTO bookings VALUES (1001,10,'A1','PAID',15000),(1002,10,'A2','PAID',15000);
+INSERT INTO payments VALUES (9001,1001,12500,'2026-01-15 12:00:00'),(9002,1001,12500,'2026-01-20 18:30:00'),
+  (9003,1002,15000,'2026-02-01 00:00:00'),(9004,1002,5000,'2025-12-31 23:59:00');
+GRANT USAGE ON SCHEMA jan_demo TO tf_jan_demo;
+GRANT SELECT ON ALL TABLES IN SCHEMA jan_demo TO tf_jan_demo;
+
+CREATE SCHEMA jan_shift;
+SET LOCAL search_path TO jan_shift;
+\i /opt/workshop-pg/tables.sql
+INSERT INTO events VALUES (20,'Рассвет'),(21,'Полночь'),(22,'Этюд');
+INSERT INTO seats VALUES (20,'A1',20000),(20,'A2',20000),(21,'A1',30000),(22,'A1',8000),(22,'A2',8000);
+INSERT INTO bookings VALUES (2001,20,'A1','PAID',20000),(2002,21,'A1','CANCELLED',30000),(2003,22,'A1','HELD',8000);
+INSERT INTO payments VALUES (9101,2001,20000,'2026-01-01 00:00:00'),(9102,2002,7000,'2026-01-10 10:00:00'),
+  (9103,2002,7000,'2026-01-10 10:05:00'),(9104,2003,8000,'2026-02-01 00:00:00');
+GRANT USAGE ON SCHEMA jan_shift TO tf_jan_shift;
+GRANT SELECT ON ALL TABLES IN SCHEMA jan_shift TO tf_jan_shift;
+
+CREATE SCHEMA jan_edge;
+SET LOCAL search_path TO jan_edge;
+\i /opt/workshop-pg/tables.sql
+INSERT INTO events VALUES (30,'Тишина'),(31,'Соло');
+INSERT INTO seats VALUES (30,'A1',5000);
+INSERT INTO bookings VALUES (3001,30,'A1','PAID',5000);
+INSERT INTO payments VALUES (9201,3001,5000,'2026-01-01 00:00:00'),(9202,3001,2500,'2026-02-01 00:00:00');
+GRANT USAGE ON SCHEMA jan_edge TO tf_jan_edge;
+GRANT SELECT ON ALL TABLES IN SCHEMA jan_edge TO tf_jan_edge;
+
+ALTER ROLE tf_jan_demo SET search_path TO pg_catalog, jan_demo;
+ALTER ROLE tf_jan_shift SET search_path TO pg_catalog, jan_shift;
+ALTER ROLE tf_jan_edge SET search_path TO pg_catalog, jan_edge;
+ALTER ROLE tf_jan_demo SET default_transaction_read_only TO on;
+ALTER ROLE tf_jan_shift SET default_transaction_read_only TO on;
+ALTER ROLE tf_jan_edge SET default_transaction_read_only TO on;
 
 ALTER ROLE tf_demo SET search_path TO pg_catalog, demo;
 ALTER ROLE tf_evening SET search_path TO pg_catalog, evening;

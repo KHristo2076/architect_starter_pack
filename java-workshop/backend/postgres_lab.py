@@ -13,6 +13,9 @@ from pglast import ast, parse_sql, parser, scan
 
 FIXTURES = (("tf_demo", "Пример из урока"), ("tf_evening", "Другой концертный вечер"),
             ("tf_quiet", "День без оплат"))
+JANUARY_FIXTURES = (("tf_jan_demo", "Январский пример"), ("tf_jan_shift", "Другая январская афиша"),
+                    ("tf_jan_edge", "Границы января"))
+PREVIEW_ROLES = {role for role, _ in FIXTURES + JANUARY_FIXTURES}
 TABLES = {"events", "seats", "bookings", "payments", "price_migration"}
 NODES = set("""
     SelectStmt ResTarget RangeVar RangeSubselect JoinExpr Alias ColumnRef A_Star A_Const A_Expr
@@ -45,7 +48,19 @@ BOUNDARY_HINTS = {
                           "Если платежей нет, в ленте нет строк."),
     "pg-migration-audit": ("Проверь дробные рубли, нулевую цену, NULL и порядок идентификаторов.",
                            "В наборе могут совпасть все старые и новые цены."),
+    "sql-january-revenue": ("Платёж ровно в полночь 1 февраля принадлежит февралю, а не январю.",
+                            "Платёж ровно в полночь 1 января входит в январский отчёт."),
+    "sql-double-count": ("Два платежа одинакового размера — две строки. Отбор уникальных сумм теряет одну.",
+                         "У концерта без мест и без платежей оба числа нулевые."),
 }
+
+
+def preview_role(role):
+    return role if role in PREVIEW_ROLES else FIXTURES[0][0]
+
+
+def lesson_fixtures(lesson):
+    return [tuple(pair) for pair in lesson.get("fixtures", FIXTURES)]
 
 
 class QueryProblem(ValueError):
@@ -196,10 +211,10 @@ def display(table):
     return {"columns": columns, "rows": cells, "output": "\n".join(lines)[:MAX_BYTES]}
 
 
-def preview(code):
+def preview(code, role=FIXTURES[0][0]):
     try:
         explain = validate(code)
-        with connect("tf_demo") as conn:
+        with connect(preview_role(role)) as conn:
             table = read_table(conn, code, explain)
         return {"ok": True, "detail": f"PostgreSQL вернул строк: {len(table[2])}.", **display(table)}
     except (psycopg.OperationalError, psycopg.InterfaceError) as error:
@@ -218,7 +233,7 @@ def type_family(oid):
     return oid
 
 
-def compare(actual, expected, public):
+def compare(actual, expected, public, missing_hint=None):
     names, types, rows = actual
     wanted, expected_types, expected_rows = expected
     if names != wanted:
@@ -227,7 +242,19 @@ def compare(actual, expected, public):
         return "Тип одного из столбцов отличается. Числа и текстовые записи чисел различаются."
     if len(rows) != len(expected_rows):
         if public:
-            return f"Ожидалось строк: {len(expected_rows)}. Получилось: {len(rows)}. Проверь фильтр и соединения."
+            message = f"Ожидалось строк: {len(expected_rows)}. Получилось: {len(rows)}."
+            expected_keys = [json_cell(row[0]) for row in expected_rows]
+            present = {json_cell(row[0]) for row in rows}
+            missing = [key for key in expected_keys if key not in present]
+            if missing:
+                message += " Не хватает: " + ", ".join(f"{wanted[0]} = {key}" for key in missing) + "."
+                if missing_hint:
+                    message += " " + missing_hint
+            else:
+                extra = [json_cell(row[0]) for row in rows if json_cell(row[0]) not in set(expected_keys)]
+                if extra:
+                    message += " Лишние: " + ", ".join(f"{wanted[0]} = {key}" for key in extra) + "."
+            return message + " Проверь фильтр и соединения."
         return "Число строк отличается. Проверь фильтры, группировку и условие соединения."
     if rows != expected_rows:
         if public:
@@ -248,14 +275,15 @@ def assess(lesson, code):
         return {"passed": False, "score": 0, "summary": "Проверь текст запроса.",
                 "checks": [{"name": "Запрос", "passed": False, "detail": str(error)}]}
     checks, output = [], ""
-    for index, (role, title) in enumerate(FIXTURES):
+    for index, (role, title) in enumerate(lesson_fixtures(lesson)):
         with connect(role) as conn:
             reference = read_table(conn, lesson["solution"])
             try:
                 actual = read_table(conn, code)
                 if index == 0:
                     output = display(actual)["output"]
-                detail = compare(actual, reference, public=index == 0)
+                detail = compare(actual, reference, public=index == 0,
+                                 missing_hint=lesson.get("missingRowHint") if index == 0 else None)
                 hints = BOUNDARY_HINTS.get(lesson["id"])
                 if detail and index and hints:
                     detail += " " + hints[index - 1]

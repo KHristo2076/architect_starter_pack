@@ -702,6 +702,366 @@
       ]
     },
     {
+      "id": "build-log-diagnose",
+      "title": "Практикум · Чтение лога Maven",
+      "topic": "Практикум · Сборка и воспроизводимость",
+      "level": 1,
+      "skill": "Локализация сбоя по фазе и сообщению",
+      "minutes": 20,
+      "lead": "Сборка упала. По логу определи, что чинить: зависимость, исходник, тест или окружение.",
+      "theory": [
+        {
+          "title": "Лог читается снизу вверх",
+          "text": "Сначала ищи первое ERROR по смыслу, а не последнее. [ERROR] COMPILATION ERROR — исходник не компилируется. Could not resolve dependencies — проблема с координатами или репозиторием. There are test failures — код собран, но упали тесты. Failed to execute goal … on project — смотри, какой плагин и фаза указаны.",
+          "code": "[ERROR] COMPILATION ERROR\n[ERROR] /src/main/java/ticketflow/Booking.java:[17,9] cannot find symbol\n  symbol:   variable seatNo\n  location: class ticketflow.Booking"
+        },
+        {
+          "title": "Каждому сбою — своя починка",
+          "text": "Ошибка символа чинится в исходнике, а не в pom.xml. Отсутствующая зависимость — в координатах или доступе к репозиторию. Падающий тест — в поведении кода или в самом тесте. Починка «наугад» по последней строке лога обычно маскирует причину."
+        }
+      ],
+      "task": "Прочитай четыре фрагмента лога и выбери, что сломалось и где чинить.",
+      "kind": "cases",
+      "cases": [
+        {
+          "id": "compile",
+          "label": "COMPILATION ERROR · Booking.java:[17,9] cannot find symbol: variable seatNo",
+          "options": [
+            "Ошибка в исходнике: имя переменной или поля",
+            "Не хватает зависимости в pom.xml",
+            "Упал тестовый набор"
+          ]
+        },
+        {
+          "id": "dependency",
+          "label": "Could not resolve dependencies for project ticketflow: Could not find artifact org.example:unknown-lib:jar:1.0",
+          "options": [
+            "Координаты зависимости или доступ к репозиторию",
+            "Синтаксическая ошибка в Booking.java",
+            "Неверная версия JDK для компиляции"
+          ]
+        },
+        {
+          "id": "tests",
+          "label": "There are test failures. BookingTest.totalIsSum: expected:<300000> but was:<30000>",
+          "options": [
+            "Сборка прошла, упало поведение: смотрим код расчёта и тест",
+            "Проект не скомпилировался",
+            "Нужно удалить зависимость JUnit"
+          ]
+        },
+        {
+          "id": "phase",
+          "label": "Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile",
+          "options": [
+            "Сбой на фазе compile: смотрим ошибки компиляции выше по логу",
+            "Сбой на фазе test",
+            "Сбой при упаковке JAR"
+          ]
+        }
+      ],
+      "answer": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "feedback": [
+        "cannot find symbol — компилятор не узнал имя. Чинить объявление в исходнике.",
+        "Артефакт не найден: проверь groupId/artifactId/version и доступность репозитория.",
+        "expected/but was — расхождение поведения с ожиданием теста. Код собран, причина в логике или в ожидании.",
+        "Цель maven-compiler-plugin:compile указывает фазу compile; детали — в сообщениях выше."
+      ],
+      "starter": "{}",
+      "hints": [
+        "Ищи самое раннее содержательное ERROR, а не самое последнее.",
+        "Имя плагина и цель в строке Failed to execute goal называют фазу."
+      ],
+      "reading": {
+        "book": "Apache Maven Documentation",
+        "author": "Apache Software Foundation",
+        "chapter": "Introduction to the Build Lifecycle",
+        "url": "https://maven.apache.org/guides/introduction/introduction-to-the-lifecycle.html",
+        "takeaway": "Фазы compile, test, package отвечают за разную работу. Сбой локализуется по цели плагина и первому содержательному сообщению."
+      }
+    },
+    {
+      "id": "build-dependency-scope",
+      "title": "Практикум · Область зависимости",
+      "topic": "Практикум · Сборка и воспроизводимость",
+      "level": 3,
+      "skill": "Диагностика ClassNotFoundException по scope",
+      "minutes": 20,
+      "lead": "Тесты не видят JUnit, а продакшен не должен её видеть. Почини зависимость по логу и scope.",
+      "theory": [
+        {
+          "title": "Что означает scope",
+          "text": "compile — зависимость нужна исходникам и упаковке. test — только тестам: в JAR она не попадает, и это правильно для JUnit. provided — есть при компиляции, поставляется окружением. NoClassDefFoundError в тесте при импорте, который компилируется, часто означает, что класс оказался вне тестового classpath.",
+          "code": "<dependency>\n  <groupId>org.junit.jupiter</groupId>\n  <artifactId>junit-jupiter</artifactId>\n  <version>5.11.4</version>\n  <scope>test</scope>\n</dependency>"
+        }
+      ],
+      "task": "Предскажи, что изменится в каждом случае: компиляция тестов, запуск тестов, содержимое JAR.",
+      "kind": "cases",
+      "cases": [
+        {
+          "id": "junit-compile",
+          "label": "JUnit объявлен без scope. Тесты компилируются и запускаются",
+          "options": [
+            "Да, но зависимость попадёт и в боевой classpath",
+            "Нет: тесты не скомпилируются",
+            "Тесты запустятся, а компиляция упадёт"
+          ]
+        },
+        {
+          "id": "junit-test-scope",
+          "label": "Тот же JUnit с <scope>test</scope>",
+          "options": [
+            "Тесты работают, в боевой classpath JUnit не попадает",
+            "Тесты перестают компилироваться",
+            "JUnit попадёт в JAR в любом случае"
+          ]
+        },
+        {
+          "id": "main-junit",
+          "label": "Исходник main импортирует org.junit при <scope>test</scope>",
+          "options": [
+            "COMPILATION ERROR в main: test-scope недоступен основным исходникам",
+            "Всё скомпилируется: scope не влияет на main",
+            "Упадут только тесты"
+          ]
+        },
+        {
+          "id": "missing-jar",
+          "label": "Приложение в JAR использует библиотеку со scope test",
+          "options": [
+            "NoClassDefFoundError при запуске: в JAR её нет",
+            "Приложение работает: scope влияет только на тесты",
+            "COMPILATION ERROR на фазе package"
+          ]
+        }
+      ],
+      "answer": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "feedback": [
+        "Без scope действует compile: тесты работают, но JUnit оказывается в боевом classpath.",
+        "test-scope — правильный дом JUnit: тесты видят его, production-код нет.",
+        "Основные исходники не видят test-зависимости: импорт JUnit в main не скомпилируется.",
+        "test-зависимости не упаковываются: обращение к ним в работающем приложении даёт NoClassDefFoundError."
+      ],
+      "starter": "{}",
+      "hints": [
+        "Раздели три вопроса: виден ли класс при компиляции main, в тестах, в JAR.",
+        "test-scope — это только тестовый classpath."
+      ],
+      "reading": {
+        "book": "Apache Maven Documentation",
+        "author": "Apache Software Foundation",
+        "chapter": "Introduction to the Dependency Mechanism · Dependency Scope",
+        "url": "https://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html",
+        "takeaway": "Scope определяет, в какой classpath попадает зависимость: компиляция, тесты, упаковка. Неверный scope виден именно на границе этих этапов."
+      }
+    },
+    {
+      "id": "junit-parameterized-price",
+      "title": "Практикум · Параметризованный тест цен",
+      "topic": "Практикум · Сборка и воспроизводимость",
+      "level": 2,
+      "skill": "Параметризованный тест с границами",
+      "minutes": 25,
+      "lead": "Два ценовых правила и одна граница. Покрой их таблицей параметров, включая случай с копейкой округления.",
+      "theory": [
+        {
+          "title": "Одна логика — много входов",
+          "text": "@ParameterizedTest с @CsvSource прогоняет один тест на каждой строке таблицы. Хорошая таблица включает обычный случай, границу правила и значения рядом с ней: 9999, 10000, 10001. Для скидки 10% важна целочисленная арифметика: baseCents - baseCents / 10.",
+          "code": "@ParameterizedTest\n@CsvSource({\"9999, 9999\", \"10000, 9000\", \"10001, 9001\"})\nvoid priceByTier(int baseCents, int expectedCents) {\n    assertEquals(expectedCents, TicketOffice.priceCents(baseCents));\n}"
+        }
+      ],
+      "task": "Дополни таблицу параметров: обычная цена без скидки, ровно 10000, 10001 и ещё один осмысленный случай. Твои тесты прогонят на исправном расчёте и на двух дефектных: граница сдвинута, округление через double.",
+      "kind": "junit",
+      "subject": "public class TicketOffice {\n    // До 10000 копеек — полная цена, от 10000 — скидка 10% (целые копейки).\n    public static int priceCents(int baseCents) {\n        if (baseCents >= 10000) {\n            return baseCents - baseCents / 10;\n        }\n        return baseCents;\n    }\n}\n",
+      "starter": "import org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @ParameterizedTest\n    @CsvSource({\n        // baseCents, expectedCents — добавь обычную цену, границу и копейку округления\n        \"9999, 9999\"\n    })\n    void priceByTier(int baseCents, int expectedCents) {\n        assertEquals(expectedCents, TicketOffice.priceCents(baseCents));\n    }\n}\n",
+      "solution": "import org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @ParameterizedTest\n    @CsvSource({\n        \"9999, 9999\",\n        \"10000, 9000\",\n        \"10001, 9001\",\n        \"10009, 9009\",\n        \"0, 0\",\n        \"12500, 11250\"\n    })\n    void priceByTier(int baseCents, int expectedCents) {\n        assertEquals(expectedCents, TicketOffice.priceCents(baseCents));\n    }\n}\n",
+      "mutants": [
+        {
+          "name": "Граница скидки сдвинута",
+          "source": "public class TicketOffice {\n    public static int priceCents(int baseCents) {\n        if (baseCents > 10000) {\n            return baseCents - baseCents / 10;\n        }\n        return baseCents;\n    }\n}\n",
+          "feedback": "Ровно 10000 должно давать скидку. Добавь границу в таблицу."
+        },
+        {
+          "name": "Округление через double",
+          "source": "public class TicketOffice {\n    public static int priceCents(int baseCents) {\n        if (baseCents >= 10000) {\n            return (int) Math.round(baseCents * 0.9);\n        }\n        return baseCents;\n    }\n}\n",
+          "feedback": "Правило — целочисленное: baseCents - baseCents / 10. Подбери вход, где округление double расходится, например 10009."
+        }
+      ],
+      "hints": [
+        "Ровно на границе 10000 скидка действует: ожидание 9000.",
+        "10009: целочисленное деление даёт 9009, округление double — 9008. Такой вход различает две реализации."
+      ],
+      "reading": {
+        "book": "JUnit 5 User Guide",
+        "author": "JUnit Team",
+        "chapter": "Parameterized Tests",
+        "url": "https://junit.org/junit5/docs/current/user-guide/#writing-tests-parameterized-tests",
+        "takeaway": "Параметризованный тест превращает таблицу входов и ожиданий в набор независимых проверок. Границы правил — первые кандидаты в таблицу."
+      }
+    },
+    {
+      "id": "junit-flaky-order",
+      "title": "Практикум · Тест без зависимости от порядка",
+      "topic": "Практикум · Сборка и воспроизводимость",
+      "level": 3,
+      "skill": "Устранение скрытого общего состояния",
+      "minutes": 25,
+      "lead": "Тест падает только когда идёт вторым. Напиши пару тестов, которые ловят общее состояние при любом порядке.",
+      "theory": [
+        {
+          "title": "Нестабильность от общего состояния",
+          "text": "Если касса хранит брони в static-поле, второй тест видит записи первого: порядок запуска вдруг влияет на результат. Независимый тест создаёт новую кассу и проверяет её начальное состояние: пусто. Два таких теста ловят static-поле при любом порядке выполнения."
+        },
+        {
+          "title": "Контрпример без тайминга",
+          "text": "Здесь не нужны потоки и задержки: дефект проявляется последовательно. Первый тест оставляет бронь, второй ожидает пустую кассу — и на static-версии падает независимо от того, кто из них пошёл первым."
+        }
+      ],
+      "task": "Допиши два независимых теста: каждый создаёт новую кассу, проверяет пустое начальное состояние и делает свою бронь. Один из тестов также проверяет отклонение повторной брони того же кресла. При проверке твои тесты прогонят на исправной кассе, на версии со static-полем и на версии, принимающей дубликаты.",
+      "kind": "junit",
+      "subject": "import java.util.HashMap;\nimport java.util.Map;\n\npublic class TicketOffice {\n    private final Map<String, String> bookings = new HashMap<>();\n\n    public boolean book(String seat, String bookingId) {\n        if (bookings.containsKey(seat)) return false;\n        bookings.put(seat, bookingId);\n        return true;\n    }\n\n    public int bookedCount() { return bookings.size(); }\n\n    public boolean isBooked(String seat) { return bookings.containsKey(seat); }\n}\n",
+      "starter": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @Test void firstBookingUsesFreshOffice() {\n        // Новая касса в каждом тесте. Забронируй A1 и проверь состояние.\n    }\n\n    @Test void secondBookingUsesFreshOfficeToo() {\n        // Ещё один независимый тест: новая касса, бронь B2, проверка состояния.\n        // Тесты не должны зависеть от порядка выполнения и от прошлых запусков.\n    }\n}\n",
+      "solution": "import org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @Test void firstBookingUsesFreshOffice() {\n        var office = new TicketOffice();\n        assertEquals(0, office.bookedCount(), \"Новая касса пуста\");\n        assertTrue(office.book(\"A1\", \"b-1\"));\n        assertTrue(office.isBooked(\"A1\"));\n        assertEquals(1, office.bookedCount());\n    }\n\n    @Test void secondBookingUsesFreshOfficeToo() {\n        var office = new TicketOffice();\n        assertEquals(0, office.bookedCount(), \"Состояние прошлого теста не должно протекать\");\n        assertTrue(office.book(\"B2\", \"b-2\"));\n        assertTrue(office.isBooked(\"B2\"));\n        assertFalse(office.book(\"B2\", \"b-3\"), \"Повторная бронь того же кресла отклоняется\");\n        assertEquals(1, office.bookedCount());\n    }\n}\n",
+      "mutants": [
+        {
+          "name": "Брони в static-поле",
+          "source": "import java.util.HashMap;\nimport java.util.Map;\n\npublic class TicketOffice {\n    private static final Map<String, String> bookings = new HashMap<>();\n\n    public boolean book(String seat, String bookingId) {\n        if (bookings.containsKey(seat)) return false;\n        bookings.put(seat, bookingId);\n        return true;\n    }\n\n    public int bookedCount() { return bookings.size(); }\n\n    public boolean isBooked(String seat) { return bookings.containsKey(seat); }\n}\n",
+          "feedback": "Общее состояние протекает между тестами. Проверь начальную пустоту новой кассы в обоих тестах."
+        },
+        {
+          "name": "Дубликат брони принимается",
+          "source": "import java.util.HashMap;\nimport java.util.Map;\n\npublic class TicketOffice {\n    private final Map<String, String> bookings = new HashMap<>();\n\n    public boolean book(String seat, String bookingId) {\n        bookings.put(seat, bookingId);\n        return true;\n    }\n\n    public int bookedCount() { return bookings.size(); }\n\n    public boolean isBooked(String seat) { return bookings.containsKey(seat); }\n}\n",
+          "feedback": "Повторная бронь того же кресла должна возвращать false."
+        }
+      ],
+      "hints": [
+        "assertEquals(0, office.bookedCount()) сразу после создания кассы ловит протекшее состояние.",
+        "Второй тест: book(B2) успешна, повторный book(B2) возвращает false."
+      ],
+      "reading": {
+        "book": "JUnit 5 User Guide",
+        "author": "JUnit Team",
+        "chapter": "Writing Tests · Test Instance Lifecycle",
+        "url": "https://junit.org/junit5/docs/current/user-guide/#writing-tests-test-instance-lifecycle",
+        "takeaway": "По умолчанию JUnit создаёт новый экземпляр тестового класса на метод. Общее состояние должно жить только внутри теста, а не в static-полях проверяемого кода."
+      }
+    },
+    {
+      "id": "build-order-report",
+      "title": "Практикум · Отчёт, который «плавает»",
+      "topic": "Практикум · Сборка и воспроизводимость",
+      "level": 3,
+      "skill": "Устранение зависимости от порядка итерации",
+      "minutes": 20,
+      "lead": "Отчёт верный по суммам, но строки меняют порядок от запуска к запуску. Сделай вывод воспроизводимым.",
+      "theory": [
+        {
+          "title": "HashMap не обещает порядок",
+          "text": "Порядок итерации HashMap зависит от хешей ключей и не является контрактом. Отчёт, который читают люди и сравнивают тесты, должен иметь явный порядок: TreeMap по ключу или сортировка перед печатью. Это и есть устранение зависимости от порядка — в коде, а не в настройках JVM."
+        }
+      ],
+      "task": "Стартер собирает выручку по концертам и печатает строки «<eventId> <сумма>» в порядке итерации HashMap. Измени программу так, чтобы строки всегда шли по возрастанию eventId, сохранив суммы и тип long.",
+      "kind": "java",
+      "starter": "import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        Map<Integer, Long> revenue = new HashMap<>();\n        while (in.hasNextLine()) {\n            String line = in.nextLine().trim();\n            if (line.isEmpty()) continue;\n            String[] p = line.split(\" \");\n            int event = Integer.parseInt(p[0]);\n            long cents = Long.parseLong(p[1]);\n            revenue.merge(event, cents, Long::sum);\n        }\n        for (var entry : revenue.entrySet()) {\n            System.out.println(entry.getKey() + \" \" + entry.getValue());\n        }\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Порядок по возрастанию",
+          "input": "11 8000\n10 12500\n12 9000\n",
+          "expected": "10 12500\n11 8000\n12 9000",
+          "feedback": "Строки отчёта идут по возрастанию eventId: TreeMap или явная сортировка."
+        },
+        {
+          "name": "Суммы сохраняются",
+          "input": "10 12500\n11 8000\n10 12500\n",
+          "expected": "10 25000\n11 8000",
+          "feedback": "Группировка по концерту и суммирование не должны измениться после сортировки."
+        },
+        {
+          "name": "Большие идентификаторы",
+          "input": "100 1\n9 2\n20 3\n",
+          "expected": "9 2\n20 3\n100 1",
+          "feedback": "Сортировка числовая: 9 идёт раньше 20 и 100, а не по строковому порядку."
+        }
+      ],
+      "hints": [
+        "Замени HashMap на TreeMap — порядок появится сам.",
+        "Либо revenue.entrySet().stream().sorted(Map.Entry.comparingByKey())."
+      ],
+      "reading": {
+        "book": "Java API Documentation",
+        "author": "Oracle",
+        "chapter": "Class TreeMap",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeMap.html",
+        "takeaway": "TreeMap итерирует ключи в порядке сравнения. Явный порядок превращает отчёт из «плавающего» в воспроизводимый."
+      }
+    },
+    {
+      "id": "build-repro-minimal",
+      "title": "Практикум · Минимальный воспроизводимый вход",
+      "topic": "Практикум · Сборка и воспроизводимость",
+      "level": 3,
+      "skill": "Сужение дефекта до одного условия",
+      "minutes": 20,
+      "lead": "Скидка «каждый десятый билет бесплатно» срабатывает и на девяти. Найди минимальный вход и почини условие.",
+      "theory": [
+        {
+          "title": "Дефект сужается до условия",
+          "text": "Минимальный пример — не самый большой и не самый сложный, а самый короткий, который попадает в дефектное условие. Для правила «каждый десятый» это count == 10 и count == 20, а для ошибки «больше или равно» достаточно девяти. Проверка вокруг границы: 9, 10, 11.",
+          "code": "int free = count / 10;      // правильно: целые десятки\nint wrong = (count + 1) / 10; // дефект: бесплатный уже на 9"
+        }
+      ],
+      "task": "Стартер считает бесплатные билеты как (count + 1) / 10. Прочитай count, выведи число бесплатных билетов по правилу count / 10. Сначала воспроизведи дефект на минимальном входе, затем исправь и проверь границы.",
+      "kind": "java",
+      "starter": "import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int count = in.nextInt();\n        int free = (count + 1) / 10;\n        System.out.println(free);\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Девять билетов",
+          "input": "9\n",
+          "expected": "0",
+          "feedback": "До первого полного десятка бесплатных билетов нет. Это минимальный контрпример к (count + 1) / 10."
+        },
+        {
+          "name": "Ровно десять",
+          "input": "10\n",
+          "expected": "1",
+          "feedback": "Полный десяток даёт один бесплатный билет."
+        },
+        {
+          "name": "Одиннадцать и двадцать",
+          "input": "11\n",
+          "expected": "1",
+          "feedback": "Одиннадцать — всё ещё один бесплатный: count / 10."
+        },
+        {
+          "name": "Двадцать билетов",
+          "input": "20\n",
+          "expected": "2",
+          "feedback": "Двадцать билетов — два бесплатных."
+        }
+      ],
+      "hints": [
+        "Минимальный вход, ломающий (count + 1) / 10, — 9: получается 1 вместо 0.",
+        "Правильное правило — целочисленное count / 10."
+      ],
+      "reading": {
+        "book": "JUnit 5 User Guide",
+        "author": "JUnit Team",
+        "chapter": "Writing Tests · Assertions",
+        "url": "https://junit.org/junit5/docs/current/user-guide/#writing-tests-assertions",
+        "takeaway": "Хороший тест формулирует минимальное условие дефекта: вход, ожидание и наблюдаемое расхождение."
+      }
+    },
+    {
       "id": "build-fix-commit",
       "title": "Небольшой Git-коммит с исправлением и тестом на повтор ошибки",
       "topic": "Поиск и фиксация дефекта",

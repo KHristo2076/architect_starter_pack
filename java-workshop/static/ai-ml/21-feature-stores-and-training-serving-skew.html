@@ -1,0 +1,534 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="theme-color" content="#f8f8fb"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feature Stores and Training-Serving Skew · ML Fundamentals</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ai-ml/reader.css"><script src="/theme.js"></script><main class="source-reader"><nav><a href="/#ai-course/ai-data-ml">Вернуться к курсу</a><a href="/ai-ml/index.html">Оглавление Phase 2</a><button class="btn secondary" id="theme-toggle" type="button" aria-pressed="false">Тёмная тема</button></nav><article lang="en"><h1 id="feature-stores-and-training-serving-skew">Feature Stores and Training-Serving Skew</h1><blockquote><p>A feature has one definition and two readers. Training reads its history as of each label time, and serving reads its latest value. When the two readers disagree, the model sees inputs that it never trained on.</p></blockquote><p><strong>Type:</strong> Build <strong>Languages:</strong> Python, TypeScript <strong>Prerequisites:</strong> Phase 2, Lessons 08 (Feature Engineering), 13 (ML Pipelines), 15 (Time Series), and 19 (ML System Design) <strong>Time:</strong> ~100 minutes</p><h2 id="learning-objectives">Learning Objectives</h2><ul><li>Describe the offline store, the online store, entities, event timestamps, and TTLs, and the job of each one</li><li>Implement a point-in-time correct join and show how a naive join copies future values into training data</li><li>Name four causes of training-serving skew: two code paths, stale features, different defaults, and time travel</li><li>Build a feature registry in which one definition feeds both the training path and the serving path</li><li>Backfill a new feature over past dates without reading data from after each date</li><li>Detect skew by comparing logged serving features with the training path for the same entity and time</li></ul><h2 id="the-problem">The Problem</h2><p>A team builds a churn model. Each label says whether a user made no purchase in the 30 days after a label day. The team joins the labels to the user feature table on <code>user_id</code> and trains a rule on <code>days_since_last_purchase</code>. Offline accuracy is 0.948.</p><p>On live traffic, the model does worse than an older and simpler version. The feature table held the newest value for each user, from weeks after the label days. A user whose last purchase was on day 115 showed 60 idle days in the day 175 snapshot, so the feature contained the answer. Meanwhile, another team wrote the serving features again in a different service. Their 30-day window included one extra day, and their default for a new user was -1 instead of 365.</p><p>Both defects have the same cause. Training and serving computed "the same feature" in two different ways. This lesson builds the pieces of a feature store from scratch. You write a registry, a backfill, a point-in-time join, an online store with a TTL, and a skew check. The demo reproduces both defects with numbers.</p><h2 id="the-concept">The Concept</h2><h3 id="two-readers-of-the-same-feature">Two readers of the same feature</h3><p>Training and serving ask for features in different shapes:</p><table><thead><tr class="header"><th>Property</th><th>Training (offline)</th><th>Serving (online)</th></tr></thead><tbody><tr class="odd"><td>Question</td><td>"What was the value for each of 10 million (entity, time) pairs?"</td><td>"What is the value for this one entity now?"</td></tr><tr class="even"><td>Time</td><td>Many points in the past</td><td>The present</td></tr><tr class="odd"><td>Volume</td><td>Millions of rows per job</td><td>One row per request</td></tr><tr class="even"><td>Latency</td><td>Minutes are fine</td><td>A few milliseconds</td></tr><tr class="odd"><td>Storage</td><td>Offline store: full history with timestamps, in columnar files or a warehouse</td><td>Online store: the latest value per entity, in a key-value database</td></tr></tbody></table><p>A feature store keeps both stores filled from one set of feature definitions. Materialization is the job that copies the latest values from the offline store to the online store.</p><pre class="mermaid"><code>flowchart LR
+    R[Raw events] --&gt; D[Feature definitions&lt;br/&gt;in the registry]
+    D --&gt; O[Offline store&lt;br/&gt;history with timestamps]
+    O --&gt; J[Point-in-time join&lt;br/&gt;with labels]
+    J --&gt; T[Training set]
+    O --&gt; M[Materialize]
+    M --&gt; N[Online store&lt;br/&gt;latest value per entity]
+    N --&gt; S[Serving request]
+    S --&gt; L[Logged features]
+    L --&gt; K[Skew check]
+    J --&gt; K</code></pre><h3 id="entities-timestamps-and-ttl">Entities, timestamps, and TTL</h3><p>Four terms describe every feature row:</p><ul><li><strong>Entity.</strong> The key that a feature describes, such as <code>user_id</code> or <code>card_id</code>.</li><li><strong>Event timestamp.</strong> The time at which the value became true. A purchase count "as of day 14" has the event timestamp day 14.</li><li><strong>Created timestamp.</strong> The time at which the system wrote the row. A backfill that runs today writes rows with old event timestamps and a new created timestamp.</li><li><strong>TTL (time to live).</strong> The maximum age of a value. A value older than the TTL counts as missing, so the reader uses the default.</li></ul><p>A group of features with the same entity, source, and TTL is often called a feature view.</p><h3 id="point-in-time-correct-joins">Point-in-time correct joins</h3><p>A training row pairs a label with the feature values that existed at the label time. The point-in-time join does this for each label:</p><ol type="1"><li>Find the feature rows of the same entity.</li><li>Keep the rows whose event timestamp is at or before the label timestamp.</li><li>Take the latest of those rows.</li><li>Drop it if the label timestamp minus its event timestamp is more than the TTL.</li></ol><p>Here is one user, a label at day 16, and weekly feature rows:</p><table><thead><tr class="header"><th>Feature row day</th><th><code>purchases_30d</code></th><th>Point-in-time join</th><th>Naive join on <code>user_id</code></th></tr></thead><tbody><tr class="odd"><td>7</td><td>4</td><td></td><td></td></tr><tr class="even"><td>14</td><td>3</td><td>Selected</td><td></td></tr><tr class="odd"><td>21</td><td>1</td><td>Future</td><td></td></tr><tr class="even"><td>28</td><td>0</td><td>Future</td><td>Selected</td></tr></tbody></table><p>The label asks whether the user buys anything in days 17 to 46. The day 28 row already counts the quiet days after the label day. It shows 0 purchases because the user stopped buying, which is the event that the label measures. The naive join copies the answer into the input.</p><p>We split data by time in the time-series lesson for the same reason. A point-in-time join applies that rule to every row instead of to one split point.</p><h3 id="causes-of-training-serving-skew">Causes of training-serving skew</h3><p>Google's Rules of Machine Learning define training-serving skew as a difference between performance during training and performance during serving. They name three causes: different data handling in the two pipelines, a change in the data between training and serving, and a feedback loop. In feature pipelines, four concrete causes appear again and again:</p><table><thead><tr class="header"><th>Cause</th><th>What happens</th><th>Example from the demo</th></tr></thead><tbody><tr class="odd"><td>Two code paths</td><td>Training and serving compute the feature with different code</td><td>The serving window includes day <code>now - 30</code>, and the training window does not</td></tr><tr class="even"><td>Stale features</td><td>The value that serving reads has a different age from the value that training used</td><td>Training reads weekly snapshots, and a new service computes fresh values</td></tr><tr class="odd"><td>Different defaults</td><td>The two paths fill a missing value differently</td><td>Training uses 365 for "no purchase yet", and serving uses -1</td></tr><tr class="even"><td>Time travel</td><td>Training reads a value from after the label time</td><td>The naive join reads the newest snapshot for every label</td></tr></tbody></table><p>Rule #32 of the same guide says to reuse code between the training pipeline and the serving pipeline whenever possible. A feature store follows that rule with one definition that both paths call.</p><h3 id="a-feature-registry">A feature registry</h3><p>The registry is the catalog of feature definitions. Each entry holds a name, an entity, a source, a transformation, a window, a default value, a TTL, an owner, a version, and a description.</p><p>Two rules keep it safe:</p><ul><li>Both paths read the definition from the registry. No service keeps a private copy of the transformation.</li><li>A change to a definition creates a new version. The old version stays, so old models keep the feature that they trained on.</li></ul><h3 id="backfills">Backfills</h3><p>A new feature has no history, but training needs its value at every old label time. A backfill runs the definition at each past date and writes one row per entity and date. Each run reads only the events with timestamps at or before its date.</p><p>Backfills cost compute that grows with the number of entities times the number of dates. They also bring a subtle leak. A backfill that runs today writes rows with old event timestamps, but it can read data that arrived late or was corrected later. A strict point-in-time join also checks that the created timestamp is at or before the label time.</p><h3 id="detecting-skew">Detecting skew</h3><p>Rule #29 of the same guide says to log the features at serving time and use them in training. Even a small logged sample lets you check consistency. Compare each logged value with the value that the training path produces for the same entity and time. For each feature, report the share of mismatches and the mean absolute difference.</p><p>To find the cause, compare three pairs:</p><ol type="1"><li>Online store read versus training join. This tests the whole system and should show zero skew.</li><li>Fresh computation versus training join. This isolates staleness.</li><li>Second code path versus fresh computation. This isolates code differences, such as windows and defaults.</li></ol><pre class="figure"><code>mlprod-pit-join</code></pre><h2 id="build-it">Build It</h2><p>The code in <code>code/main.py</code> uses only the standard library. Time is a whole number of days. A weekly batch job writes feature snapshots on days 7, 14, and so on up to 175.</p><h3 id="step-1-feature-definitions-and-the-registry">Step 1: Feature definitions and the registry</h3><p>A <code>FeatureDefinition</code> holds the transformation as data: an aggregate, a window, and a default. Its <code>compute</code> method never reads events after <code>as_of</code>.</p><pre class="python"><code>@dataclass(frozen=True)
+class FeatureDefinition:
+    name: str
+    entity: str
+    aggregate: str
+    window_days: int | None
+    default: float
+    version: int = 1
+    owner: str = &quot;growth-team&quot;
+    description: str = &quot;&quot;
+
+    def compute(self, events: list[Event], as_of: int) -&gt; float:
+        visible = [e for e in events if e.day &lt;= as_of]
+        if self.window_days is not None:
+            visible = [e for e in visible if e.day &gt; as_of - self.window_days]
+        if self.aggregate == &quot;count&quot;:
+            return float(len(visible))
+        if self.aggregate == &quot;sum&quot;:
+            return round(sum(e.amount for e in visible), 2)
+        if self.aggregate == &quot;days_since_last&quot;:
+            return float(as_of - max(e.day for e in visible)) if visible else self.default
+        raise ValueError(f&quot;unknown aggregate {self.aggregate!r}&quot;)</code></pre><p><code>FeatureRegistry.register</code> accepts the same definition twice, but it rejects a different definition with the same name and version. <code>fill_defaults</code> gives both paths the same default for a missing value.</p><p>A model pins a definition with a reference such as <code>spend_30d@1</code>. <code>compute</code> and <code>fill_defaults</code> resolve the reference, and a name without <code>@</code> reads the latest version. A reference with <code>@</code> and no version number raises <code>ValueError</code>, so a typo cannot read the latest version without a warning. The reference is also the key in each stored row, so the backfill, the online store, and the serving read all use the pinned definition.</p><h3 id="step-2-backfill-the-offline-store">Step 2: Backfill the offline store</h3><pre class="python"><code>def backfill(registry: FeatureRegistry, names: list[str], events: list[Event], days: list[int]) -&gt; list[FeatureRow]:
+    rows = []
+    for entity, entity_events in sorted(group_events(events).items()):
+        for day in days:
+            rows.append(FeatureRow(entity, day, registry.compute(names, entity_events, day)))
+    return rows</code></pre><p>The demo backfills three features for 299 users on 25 snapshot days, which gives 7475 rows.</p><h3 id="step-3-the-point-in-time-join">Step 3: The point-in-time join</h3><p>Sort each entity's rows by day once. For each label, <code>bisect_right</code> finds the last row at or before the label day. The TTL check drops a row that is too old.</p><pre class="python"><code>def point_in_time_join(labels: list[LabelRow], rows: list[FeatureRow], ttl_days: int | None = None) -&gt; list[JoinedRow]:
+    by_entity: dict[str, list[FeatureRow]] = defaultdict(list)
+    for row in rows:
+        by_entity[row.entity].append(row)
+    days_index = {}
+    for entity, entity_rows in by_entity.items():
+        entity_rows.sort(key=lambda r: r.day)
+        days_index[entity] = [r.day for r in entity_rows]
+    joined = []
+    for label in labels:
+        days = days_index.get(label.entity, [])
+        pos = bisect.bisect_right(days, label.day) - 1
+        match = by_entity[label.entity][pos] if pos &gt;= 0 else None
+        if match is not None and ttl_days is not None and label.day - match.day &gt; ttl_days:
+            match = None
+        joined.append(JoinedRow(
+            label.entity, label.day, label.label,
+            match.day if match else None, match.values if match else None,
+        ))
+    return joined</code></pre><h3 id="step-4-measure-the-leak-from-a-naive-join">Step 4: Measure the leak from a naive join</h3><p><code>naive_latest_join</code> joins on the entity only, so it returns the newest row for every label. The demo builds labels on days 100, 120, and 140 and fits a one-feature rule on each training set. It then tests both rules on labels from day 145, with point-in-time features:</p><pre class="console"><code>  naive join used a snapshot from after the label day for 100% of rows
+  offline accuracy, naive join: 0.948 (rule: idle &gt; 53 days)
+  offline accuracy, PIT join:   0.893 (rule: idle &gt; 19 days)
+  accuracy on day 145, trained with naive join: 0.763
+  accuracy on day 145, trained with PIT join:   0.876</code></pre><p>The naive join looks better offline, 0.948 against 0.893. On new data it is worse, 0.763 against 0.876. The leaked feature moved the fitted threshold from 19 to 53 idle days.</p><h3 id="step-5-the-online-store-and-materialization">Step 5: The online store and materialization</h3><p>The online store keeps one row per entity and refuses rows older than the TTL. <code>materialize</code> writes only rows whose day is at or before the job time.</p><pre class="python"><code>class OnlineStore:
+    def __init__(self, ttl_days: int):
+        self.ttl_days = ttl_days
+        self._latest: dict[str, FeatureRow] = {}
+
+    def write(self, row: FeatureRow) -&gt; None:
+        current = self._latest.get(row.entity)
+        if current is None or row.day &gt;= current.day:
+            self._latest[row.entity] = row
+
+    def read(self, entity: str, now: int) -&gt; dict[str, float] | None:
+        row = self._latest.get(entity)
+        if row is None or row.day &gt; now or now - row.day &gt; self.ttl_days:
+            return None
+        return dict(row.values)</code></pre><p>With a TTL of 10 days, a read on day 145 returns the day 140 row. A read on day 160, with no new materialization, returns the defaults, because the row is 20 days old.</p><h3 id="step-6-the-skew-check">Step 6: The skew check</h3><p><code>detect_skew</code> compares two views keyed by <code>(entity, day)</code>. It reports the mismatch rate and the mean absolute difference per feature and flags a feature when more than 1 percent of values differ. It raises <code>ValueError</code> when the two views have different keys or no keys. A missing request can hide skew, and a check with no requests shows nothing.</p><pre class="python"><code>def detect_skew(
+    training: dict[tuple[str, int], dict[str, float]],
+    serving: dict[tuple[str, int], dict[str, float]],
+    features: list[str],
+    tolerance: float = 1e-6,
+    max_mismatch_rate: float = 0.01,
+) -&gt; list[SkewReport]:
+    if set(training) != set(serving):
+        raise ValueError(f&quot;{len(set(training) ^ set(serving))} keys are in only one view: log and compare the same requests&quot;)
+    if not training:
+        raise ValueError(&quot;no requests to compare&quot;)
+    keys = sorted(training)
+    reports = []
+    for feature in features:
+        diffs = [abs(training[k][feature] - serving[k][feature]) for k in keys]
+        mismatches = sum(1 for d in diffs if d &gt; tolerance)
+        rate = mismatches / len(keys)
+        mean_diff = sum(diffs) / len(keys)
+        reports.append(SkewReport(feature, len(keys), rate, mean_diff, rate &gt; max_mismatch_rate))
+    return reports</code></pre><p>The demo logs requests on days 141 to 150 and runs the three comparisons from the concept section. The request pool includes 20 new users with no history.</p><pre class="bash"><code>python3 code/main.py
+npx tsx code/main.ts</code></pre><pre class="console"><code>=== Skew checks on 383 logged requests, days 141 to 150 ===
+  online store read  vs  training join (one definition, same snapshots)
+    ok   days_since_last_purchase   mismatch   0.0%  mean |diff|    0.00
+    ok   purchases_30d              mismatch   0.0%  mean |diff|    0.00
+    ok   spend_30d                  mismatch   0.0%  mean |diff|    0.00
+  fresh compute      vs  training join (staleness only)
+    SKEW days_since_last_purchase   mismatch  83.0%  mean |diff|    2.77
+    SKEW purchases_30d              mismatch  30.5%  mean |diff|    0.38
+    SKEW spend_30d                  mismatch  37.1%  mean |diff|   16.77
+  second code path   vs  fresh compute (code differences only)
+    SKEW days_since_last_purchase   mismatch   5.5%  mean |diff|   20.07
+    SKEW purchases_30d              mismatch  12.5%  mean |diff|    0.13
+    SKEW spend_30d                  mismatch  12.5%  mean |diff|    5.09</code></pre><p>Read the three blocks in order:</p><ul><li><strong>One definition, same snapshots.</strong> The online store and the training join read the same materialized rows, so skew is zero.</li><li><strong>Staleness.</strong> A fresh value differs from the weekly snapshot on most requests. Fresher data is not automatically better here, because the model learned from values up to six days old.</li><li><strong>Code differences.</strong> The second code path differs on 12.5 percent of window counts, because its window includes one extra day. It differs on <code>days_since_last_purchase</code> for new users only, but by a large amount: -1 against 365.</li></ul><h2 id="use-it">Use It</h2><p>Feast is an open-source feature store. Each piece of the from-scratch code has a Feast counterpart:</p><table><thead><tr class="header"><th>From scratch</th><th>Feast</th></tr></thead><tbody><tr class="odd"><td><code>FeatureDefinition</code>, <code>FeatureRegistry</code></td><td><code>Entity</code>, <code>FeatureView</code>, and <code>Field</code> in a feature repository, registered with <code>feast apply</code></td></tr><tr class="even"><td><code>FeatureRow</code> history</td><td>An offline store, for example a <code>FileSource</code> over Parquet files or a warehouse table</td></tr><tr class="odd"><td><code>point_in_time_join</code> with a TTL</td><td><code>store.get_historical_features(entity_df=..., features=[...])</code></td></tr><tr class="even"><td><code>materialize</code></td><td><code>feast materialize-incremental &lt;end time&gt;</code></td></tr><tr class="odd"><td><code>OnlineStore.read</code></td><td><code>store.get_online_features(features=[...], entity_rows=[...])</code></td></tr><tr class="even"><td>Created timestamp check</td><td><code>created_timestamp_column</code> on the source and <code>filter_by_created_timestamp=True</code></td></tr></tbody></table><p>The definitions look like this. The code follows the Feast quickstart and is not needed to run this lesson.</p><pre class="python"><code>from datetime import timedelta
+
+from feast import Entity, FeatureView, Field, FileSource
+from feast.types import Float32, Int64
+
+user = Entity(name=&quot;user&quot;, join_keys=[&quot;user_id&quot;])
+
+user_activity_source = FileSource(
+    name=&quot;user_activity_source&quot;,
+    path=&quot;data/user_activity.parquet&quot;,
+    timestamp_field=&quot;event_timestamp&quot;,
+    created_timestamp_column=&quot;created&quot;,
+)
+
+user_activity = FeatureView(
+    name=&quot;user_activity&quot;,
+    entities=[user],
+    ttl=timedelta(days=10),
+    schema=[
+        Field(name=&quot;purchases_30d&quot;, dtype=Int64),
+        Field(name=&quot;spend_30d&quot;, dtype=Float32),
+        Field(name=&quot;days_since_last_purchase&quot;, dtype=Int64),
+    ],
+    source=user_activity_source,
+)</code></pre><p>Training and serving then read the same feature view:</p><pre class="python"><code>from feast import FeatureStore
+
+store = FeatureStore(repo_path=&quot;.&quot;)
+
+training_df = store.get_historical_features(
+    entity_df=labels_df,
+    features=[&quot;user_activity:purchases_30d&quot;, &quot;user_activity:days_since_last_purchase&quot;],
+    filter_by_created_timestamp=True,
+).to_df()
+
+online = store.get_online_features(
+    features=[&quot;user_activity:purchases_30d&quot;, &quot;user_activity:days_since_last_purchase&quot;],
+    entity_rows=[{&quot;user_id&quot;: 42}],
+).to_dict()</code></pre><p><code>labels_df</code> holds one row per label with <code>user_id</code>, <code>event_timestamp</code>, and the label. The Feast documentation states that the TTL is relative to each timestamp in the entity dataframe, not to the time of the query. That matches the TTL check in <code>point_in_time_join</code>. The same page describes <code>filter_by_created_timestamp=True</code>, which keeps backfilled values from leaking into training data. Not every offline store supports this option. A store without support raises an error instead of ignoring the option.</p><p>Tecton, Hopsworks, and the feature stores in the large cloud ML platforms use the same split between offline and online stores. For the skew check, TensorFlow Data Validation can compare training data with serving data to detect skew. Breck et al. describe the data validation system in TFX, Google's end-to-end ML platform, including training-serving skew.</p><h2 id="ship-it">Ship It</h2><p>This lesson produces <code>outputs/skill-feature-skew-audit.md</code>. The skill audits a feature pipeline for time travel and training-serving skew. It walks through the join, the definitions, the defaults, the freshness of each path, and the logging that a skew check needs.</p><h2 id="exercises">Exercises</h2><ol type="1"><li>Change the snapshot interval from 7 days to 1 day. Rerun the staleness comparison and explain the result.</li><li>Set the TTL to 3 days. Count the training rows that lose their features and get defaults.</li><li>Add a created day to <code>FeatureRow</code>. Make the join ignore rows written after the label day.</li><li>Register <code>spend_7d</code> as version 2 of <code>spend_30d</code>. Backfill it and print both versions from the registry.</li><li>Fix <code>legacy_serving_features</code> until the third skew check passes. List each change.</li></ol><h2 id="key-terms">Key Terms</h2><table><thead><tr class="header"><th>Term</th><th>What people say</th><th>What it means</th></tr></thead><tbody><tr class="odd"><td>Feature store</td><td>"A database for features"</td><td>A system that computes features from one set of definitions and serves them to training and to serving</td></tr><tr class="even"><td>Offline store</td><td>"The training data"</td><td>Full feature history with event timestamps, read by training jobs and backfills</td></tr><tr class="odd"><td>Online store</td><td>"The feature cache"</td><td>The latest value per entity, read by the serving path in milliseconds</td></tr><tr class="even"><td>Entity</td><td>"The ID"</td><td>The key that a feature describes, such as a user or a card</td></tr><tr class="odd"><td>Event timestamp</td><td>"When it happened"</td><td>The time at which a feature value became true</td></tr><tr class="even"><td>Point-in-time join</td><td>"An as-of join"</td><td>A join that pairs each label with the latest feature row at or before the label time</td></tr><tr class="odd"><td>TTL</td><td>"Expiry"</td><td>The maximum age of a feature value before a reader treats it as missing</td></tr><tr class="even"><td>Materialization</td><td>"Syncing to online"</td><td>The job that copies the latest feature values from the offline store to the online store</td></tr><tr class="odd"><td>Backfill</td><td>"Computing history"</td><td>Running a feature definition at past dates to create its history</td></tr><tr class="even"><td>Training-serving skew</td><td>"It worked offline"</td><td>A difference between the features or behavior in training and in serving</td></tr></tbody></table><h2 id="further-reading">Further Reading</h2><ul><li><a href="https://docs.feast.dev/getting-started/concepts/point-in-time-joins">Feast, Point-in-time joins</a>: TTL semantics and the created timestamp filter</li><li><a href="https://docs.feast.dev/">Feast documentation</a>: feature views, offline stores, online stores, and materialization</li><li><a href="https://developers.google.com/machine-learning/guides/rules-of-ml">Google, Rules of Machine Learning</a>: the training-serving skew rules, from Rule #29 to Rule #37</li><li><a href="https://research.google/pubs/data-validation-for-machine-learning/">Breck et al., Data Validation for Machine Learning (SysML 2019)</a>: data validation at Google, including training-serving skew</li><li><a href="https://www.tensorflow.org/tfx/guide/tfdv">TensorFlow Data Validation guide</a>: schema checks, skew detection, and drift detection</li><li><a href="https://papers.nips.cc/paper/2015/hash/86df7dcfd896fcaf2674f757a2463eba-Abstract.html">Sculley et al., Hidden Technical Debt in Machine Learning Systems (NeurIPS 2015)</a>: data dependencies and pipeline debt around a model</li></ul>
+</article><h2>Исходники Python</h2><details><summary>main.py</summary><pre><code>&quot;&quot;&quot;A feature store from scratch: registry, backfill, point-in-time join, online store, skew check.
+
+Lesson: phases/02-ml-fundamentals/21-feature-stores-and-training-serving-skew/docs/en.md
+Time is a whole number of days. Snapshots run every 7 days, like a weekly batch job.
+The demo shows label leakage from a naive join and skew from a second serving code path.
+&quot;&quot;&quot;
+
+from __future__ import annotations
+
+import bisect
+import random
+from collections import defaultdict
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Event:
+    entity: str
+    day: int
+    amount: float
+
+
+@dataclass(frozen=True)
+class FeatureDefinition:
+    name: str
+    entity: str
+    aggregate: str
+    window_days: int | None
+    default: float
+    version: int = 1
+    owner: str = &quot;growth-team&quot;
+    description: str = &quot;&quot;
+
+    def compute(self, events: list[Event], as_of: int) -&gt; float:
+        visible = [e for e in events if e.day &lt;= as_of]
+        if self.window_days is not None:
+            visible = [e for e in visible if e.day &gt; as_of - self.window_days]
+        if self.aggregate == &quot;count&quot;:
+            return float(len(visible))
+        if self.aggregate == &quot;sum&quot;:
+            return round(sum(e.amount for e in visible), 2)
+        if self.aggregate == &quot;days_since_last&quot;:
+            return float(as_of - max(e.day for e in visible)) if visible else self.default
+        raise ValueError(f&quot;unknown aggregate {self.aggregate!r}&quot;)
+
+
+class FeatureRegistry:
+    def __init__(self) -&gt; None:
+        self._definitions: dict[tuple[str, int], FeatureDefinition] = {}
+
+    def register(self, definition: FeatureDefinition) -&gt; None:
+        key = (definition.name, definition.version)
+        existing = self._definitions.get(key)
+        if existing is not None and existing != definition:
+            raise ValueError(f&quot;{definition.name} v{definition.version} already exists: bump the version&quot;)
+        self._definitions[key] = definition
+
+    def get(self, name: str, version: int | None = None) -&gt; FeatureDefinition:
+        versions = [v for (n, v) in self._definitions if n == name]
+        if not versions:
+            raise KeyError(name)
+        return self._definitions[(name, version if version is not None else max(versions))]
+
+    def resolve(self, ref: str) -&gt; FeatureDefinition:
+        if &quot;@&quot; not in ref:
+            return self.get(ref)
+        name, _, version = ref.partition(&quot;@&quot;)
+        if not version.isdigit():
+            raise ValueError(f&quot;bad feature reference {ref!r}: use name@version, such as spend_30d@1&quot;)
+        return self.get(name, int(version))
+
+    def names(self) -&gt; list[str]:
+        return sorted({n for (n, _) in self._definitions})
+
+    def compute(self, names: list[str], events: list[Event], as_of: int) -&gt; dict[str, float]:
+        return {name: self.resolve(name).compute(events, as_of) for name in names}
+
+    def fill_defaults(self, names: list[str], values: dict[str, float] | None) -&gt; dict[str, float]:
+        values = values or {}
+        return {name: values.get(name, self.resolve(name).default) for name in names}
+
+
+@dataclass(frozen=True)
+class FeatureRow:
+    entity: str
+    day: int
+    values: dict[str, float]
+
+
+@dataclass(frozen=True)
+class LabelRow:
+    entity: str
+    day: int
+    label: int
+
+
+@dataclass(frozen=True)
+class JoinedRow:
+    entity: str
+    day: int
+    label: int
+    feature_day: int | None
+    values: dict[str, float] | None
+
+
+def group_events(events: list[Event]) -&gt; dict[str, list[Event]]:
+    grouped: dict[str, list[Event]] = defaultdict(list)
+    for event in events:
+        grouped[event.entity].append(event)
+    return grouped
+
+
+def backfill(registry: FeatureRegistry, names: list[str], events: list[Event], days: list[int]) -&gt; list[FeatureRow]:
+    rows = []
+    for entity, entity_events in sorted(group_events(events).items()):
+        for day in days:
+            rows.append(FeatureRow(entity, day, registry.compute(names, entity_events, day)))
+    return rows
+
+
+def point_in_time_join(labels: list[LabelRow], rows: list[FeatureRow], ttl_days: int | None = None) -&gt; list[JoinedRow]:
+    by_entity: dict[str, list[FeatureRow]] = defaultdict(list)
+    for row in rows:
+        by_entity[row.entity].append(row)
+    days_index = {}
+    for entity, entity_rows in by_entity.items():
+        entity_rows.sort(key=lambda r: r.day)
+        days_index[entity] = [r.day for r in entity_rows]
+    joined = []
+    for label in labels:
+        days = days_index.get(label.entity, [])
+        pos = bisect.bisect_right(days, label.day) - 1
+        match = by_entity[label.entity][pos] if pos &gt;= 0 else None
+        if match is not None and ttl_days is not None and label.day - match.day &gt; ttl_days:
+            match = None
+        joined.append(JoinedRow(
+            label.entity, label.day, label.label,
+            match.day if match else None, match.values if match else None,
+        ))
+    return joined
+
+
+def naive_latest_join(labels: list[LabelRow], rows: list[FeatureRow]) -&gt; list[JoinedRow]:
+    latest: dict[str, FeatureRow] = {}
+    for row in rows:
+        if row.entity not in latest or row.day &gt; latest[row.entity].day:
+            latest[row.entity] = row
+    joined = []
+    for label in labels:
+        match = latest.get(label.entity)
+        joined.append(JoinedRow(
+            label.entity, label.day, label.label,
+            match.day if match else None, match.values if match else None,
+        ))
+    return joined
+
+
+class OnlineStore:
+    def __init__(self, ttl_days: int):
+        self.ttl_days = ttl_days
+        self._latest: dict[str, FeatureRow] = {}
+
+    def write(self, row: FeatureRow) -&gt; None:
+        current = self._latest.get(row.entity)
+        if current is None or row.day &gt;= current.day:
+            self._latest[row.entity] = row
+
+    def read(self, entity: str, now: int) -&gt; dict[str, float] | None:
+        row = self._latest.get(entity)
+        if row is None or row.day &gt; now or now - row.day &gt; self.ttl_days:
+            return None
+        return dict(row.values)
+
+    def age(self, entity: str, now: int) -&gt; int | None:
+        row = self._latest.get(entity)
+        return None if row is None else now - row.day
+
+
+def materialize(rows: list[FeatureRow], store: OnlineStore, up_to_day: int) -&gt; int:
+    written = 0
+    for row in rows:
+        if row.day &lt;= up_to_day:
+            store.write(row)
+            written += 1
+    return written
+
+
+def training_features(registry: FeatureRegistry, names: list[str], joined: list[JoinedRow]) -&gt; list[dict[str, float]]:
+    return [registry.fill_defaults(names, row.values) for row in joined]
+
+
+def serving_features(registry: FeatureRegistry, names: list[str], store: OnlineStore, entity: str, now: int) -&gt; dict[str, float]:
+    return registry.fill_defaults(names, store.read(entity, now))
+
+
+def log_serving_requests(
+    registry: FeatureRegistry,
+    names: list[str],
+    offline: list[FeatureRow],
+    requests: list[tuple[str, int]],
+    ttl_days: int,
+) -&gt; dict[tuple[str, int], dict[str, float]]:
+    store = OnlineStore(ttl_days)
+    log = {}
+    for entity, day in sorted(requests, key=lambda r: r[1]):
+        materialize(offline, store, up_to_day=day)
+        log[(entity, day)] = serving_features(registry, names, store, entity, day)
+    return log
+
+
+def legacy_serving_features(events: list[Event], now: int) -&gt; dict[str, float]:
+    recent = [e for e in events if now - 30 &lt;= e.day &lt;= now]
+    past = [e.day for e in events if e.day &lt;= now]
+    return {
+        &quot;days_since_last_purchase&quot;: float(now - max(past)) if past else -1.0,
+        &quot;purchases_30d&quot;: float(len(recent)),
+        &quot;spend_30d&quot;: round(sum(e.amount for e in recent), 2),
+    }
+
+
+@dataclass(frozen=True)
+class SkewReport:
+    feature: str
+    compared: int
+    mismatch_rate: float
+    mean_abs_diff: float
+    flagged: bool
+
+
+def detect_skew(
+    training: dict[tuple[str, int], dict[str, float]],
+    serving: dict[tuple[str, int], dict[str, float]],
+    features: list[str],
+    tolerance: float = 1e-6,
+    max_mismatch_rate: float = 0.01,
+) -&gt; list[SkewReport]:
+    if set(training) != set(serving):
+        raise ValueError(f&quot;{len(set(training) ^ set(serving))} keys are in only one view: log and compare the same requests&quot;)
+    if not training:
+        raise ValueError(&quot;no requests to compare&quot;)
+    keys = sorted(training)
+    reports = []
+    for feature in features:
+        diffs = [abs(training[k][feature] - serving[k][feature]) for k in keys]
+        mismatches = sum(1 for d in diffs if d &gt; tolerance)
+        rate = mismatches / len(keys)
+        mean_diff = sum(diffs) / len(keys)
+        reports.append(SkewReport(feature, len(keys), rate, mean_diff, rate &gt; max_mismatch_rate))
+    return reports
+
+
+FEATURES = [&quot;days_since_last_purchase&quot;, &quot;purchases_30d&quot;, &quot;spend_30d&quot;]
+
+
+def build_registry() -&gt; FeatureRegistry:
+    registry = FeatureRegistry()
+    registry.register(FeatureDefinition(&quot;purchases_30d&quot;, &quot;user&quot;, &quot;count&quot;, 30, 0.0, description=&quot;purchases in the last 30 days&quot;))
+    registry.register(FeatureDefinition(&quot;spend_30d&quot;, &quot;user&quot;, &quot;sum&quot;, 30, 0.0, description=&quot;spend in the last 30 days&quot;))
+    registry.register(FeatureDefinition(&quot;days_since_last_purchase&quot;, &quot;user&quot;, &quot;days_since_last&quot;, None, 365.0, description=&quot;days since the last purchase&quot;))
+    return registry
+
+
+def make_events(n_users: int = 300, days: int = 180, seed: int = 11) -&gt; tuple[list[Event], dict[str, int | None]]:
+    rng = random.Random(seed)
+    events, churn_day = [], {}
+    for u in range(n_users):
+        user = f&quot;u{u:03d}&quot;
+        rate = rng.uniform(0.08, 0.35)
+        stop = rng.randint(40, 170) if rng.random() &lt; 0.5 else None
+        churn_day[user] = stop
+        for day in range(days):
+            if stop is not None and day &gt;= stop:
+                break
+            if rng.random() &lt; rate:
+                events.append(Event(user, day, round(rng.uniform(5, 80), 2)))
+    return events, churn_day
+
+
+def make_labels(events: list[Event], label_days: list[int], horizon: int = 30) -&gt; list[LabelRow]:
+    grouped = group_events(events)
+    labels = []
+    for user in sorted(grouped):
+        for day in label_days:
+            if not any(e.day &lt;= day for e in grouped[user]):
+                continue
+            future = any(day &lt; e.day &lt;= day + horizon for e in grouped[user])
+            labels.append(LabelRow(user, day, 0 if future else 1))
+    return labels
+
+
+def fit_idle_rule(features: list[dict[str, float]], labels: list[int]) -&gt; tuple[float, float]:
+    best_threshold, best_acc = 0.0, -1.0
+    for threshold in range(0, 120):
+        preds = [1 if f[&quot;days_since_last_purchase&quot;] &gt; threshold else 0 for f in features]
+        acc = sum(p == y for p, y in zip(preds, labels)) / len(labels)
+        if acc &gt; best_acc:
+            best_threshold, best_acc = float(threshold), acc
+    return best_threshold, best_acc
+
+
+def rule_accuracy(threshold: float, features: list[dict[str, float]], labels: list[int]) -&gt; float:
+    preds = [1 if f[&quot;days_since_last_purchase&quot;] &gt; threshold else 0 for f in features]
+    return sum(p == y for p, y in zip(preds, labels)) / len(labels)
+
+
+SNAPSHOT_DAYS = list(range(7, 176, 7))
+TTL_DAYS = 10
+
+
+def main() -&gt; None:
+    registry = build_registry()
+    events, _ = make_events()
+    offline = backfill(registry, FEATURES, events, SNAPSHOT_DAYS)
+    print(&quot;=== Feature registry ===&quot;)
+    for name in registry.names():
+        d = registry.get(name)
+        window = f&quot;{d.window_days}d&quot; if d.window_days else &quot;all&quot;
+        print(f&quot;  {d.name:26s} v{d.version}  entity={d.entity}  window={window:4s} default={d.default:g}  {d.description}&quot;)
+    print(f&quot;  backfilled {len(offline)} rows on {len(SNAPSHOT_DAYS)} weekly snapshot days&quot;)
+
+    print(&quot;\n=== Point-in-time join versus naive latest join ===&quot;)
+    train_labels = make_labels(events, [100, 120, 140])
+    y_train = [r.label for r in train_labels]
+    pit = point_in_time_join(train_labels, offline, TTL_DAYS)
+    naive = naive_latest_join(train_labels, offline)
+    future = sum(1 for r in naive if r.feature_day is not None and r.feature_day &gt; r.day)
+    print(f&quot;  {len(train_labels)} labels, churn rate {sum(y_train) / len(y_train):.2f}&quot;)
+    print(f&quot;  naive join used a snapshot from after the label day for {future / len(naive):.0%} of rows&quot;)
+    pit_threshold, pit_acc = fit_idle_rule(training_features(registry, FEATURES, pit), y_train)
+    naive_threshold, naive_acc = fit_idle_rule(training_features(registry, FEATURES, naive), y_train)
+    print(f&quot;  offline accuracy, naive join: {naive_acc:.3f} (rule: idle &gt; {naive_threshold:g} days)&quot;)
+    print(f&quot;  offline accuracy, PIT join:   {pit_acc:.3f} (rule: idle &gt; {pit_threshold:g} days)&quot;)
+    later_labels = make_labels(events, [145])
+    later = training_features(registry, FEATURES, point_in_time_join(later_labels, offline, TTL_DAYS))
+    y_later = [r.label for r in later_labels]
+    print(f&quot;  accuracy on day 145, trained with naive join: {rule_accuracy(naive_threshold, later, y_later):.3f}&quot;)
+    print(f&quot;  accuracy on day 145, trained with PIT join:   {rule_accuracy(pit_threshold, later, y_later):.3f}&quot;)
+
+    print(&quot;\n=== Online store with a TTL of 10 days ===&quot;)
+    store = OnlineStore(TTL_DAYS)
+    materialize(offline, store, up_to_day=145)
+    user = &quot;u001&quot;
+    print(f&quot;  day 145: {user} row age {store.age(user, 145)} days -&gt; {serving_features(registry, FEATURES, store, user, 145)}&quot;)
+    print(f&quot;  day 160: {user} row age {store.age(user, 160)} days -&gt; {serving_features(registry, FEATURES, store, user, 160)} (expired, defaults)&quot;)
+
+    grouped = group_events(events)
+    rng = random.Random(5)
+    users = sorted(grouped) + [f&quot;new{i:02d}&quot; for i in range(20)]
+    requests = sorted({(rng.choice(users), rng.randint(141, 150)) for _ in range(400)})
+    print(f&quot;\n=== Skew checks on {len(requests)} logged requests, days 141 to 150 ===&quot;)
+    joined = point_in_time_join([LabelRow(e, d, 0) for e, d in requests], offline, TTL_DAYS)
+    training_view = dict(zip(requests, training_features(registry, FEATURES, joined)))
+    store_log = log_serving_requests(registry, FEATURES, offline, requests, TTL_DAYS)
+    fresh_log = {(e, d): registry.compute(FEATURES, grouped.get(e, []), d) for e, d in requests}
+    legacy_log = {(e, d): legacy_serving_features(grouped.get(e, []), d) for e, d in requests}
+    checks = (
+        (&quot;online store read  vs  training join (one definition, same snapshots)&quot;, training_view, store_log),
+        (&quot;fresh compute      vs  training join (staleness only)&quot;, training_view, fresh_log),
+        (&quot;second code path   vs  fresh compute (code differences only)&quot;, fresh_log, legacy_log),
+    )
+    for title, expected, logged in checks:
+        print(f&quot;  {title}&quot;)
+        for report in detect_skew(expected, logged, FEATURES):
+            flag = &quot;SKEW&quot; if report.flagged else &quot;ok  &quot;
+            print(f&quot;    {flag} {report.feature:26s} mismatch {report.mismatch_rate:6.1%}  mean |diff| {report.mean_abs_diff:7.2f}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre></details><details><summary>Автор и лицензия MIT</summary><pre>MIT License
+
+Copyright (c) 2026 Rohit Ghumare
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details></main></html>

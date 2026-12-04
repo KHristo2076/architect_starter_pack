@@ -1,0 +1,26 @@
+.edit-grid > textarea.code-editor,
+.edit-grid > .editor-completion-layer {
+  grid-area: 1 / 2;
+  min-width: 0;
+  min-height: 0;
+}
+.edit-grid > textarea.code-editor { z-index: 1; }
+.editor-completion-layer {
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.editor-completion-preview.code-editor {
+  width: max-content;
+  min-width: 100%;
+  overflow: visible;
+}
+.edit-grid textarea.has-completion {
+  color: transparent;
+  caret-color: #f6f2fd;
+}
+.editor-completion-suffix { color: #a8a0b8; }
+@media (forced-colors: active) {
+  .edit-grid textarea.has-completion { forced-color-adjust: none; caret-color: CanvasText; }
+  .editor-completion-suffix { forced-color-adjust: none; color: GrayText; }
+}

@@ -2,6 +2,8 @@
 from contextlib import contextmanager
 import json
 import mimetypes
+import os
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import socket
@@ -9,18 +11,23 @@ import sqlite3
 import threading
 import traceback
 from urllib.parse import unquote, urlsplit
+import ai_course
 import http_lab
+import timing_lab
 import postgres_lab
+import proto_lab
+import k6_lab
 import psycopg
 from http_exercises import check_http_exercise
 from pg_schema import grade_pg_schema
 
-APP_DIR = Path(__file__).resolve().parent
-DATABASE = "/data/progress.sqlite3"
+BACKEND_DIR = Path(__file__).resolve().parent
+APP_DIR = BACKEND_DIR.parent if (BACKEND_DIR.parent / "content").is_dir() else BACKEND_DIR
+DATABASE = os.environ.get("WORKSHOP_DATABASE", "/data/progress.sqlite3")
 RUNNER = "/ipc/grader.sock"
 JAVA_SLOTS = threading.BoundedSemaphore(1)
 PG_SLOTS = threading.BoundedSemaphore(3)
-PRIVATE_FIELDS = {"tests", "answer", "explanation", "feedback", "solution", "mutants"}
+PRIVATE_FIELDS = {"tests", "answer", "explanation", "feedback", "solution", "mutants", "fixtures", "missingRowHint", "require", "expect", "operations", "arrivalModel"}
 MAX_TEXT = 48_000
 MAX_BODY = 350_000
 DOSSIER_SECTIONS = {"context", "alternatives", "design", "evidence", "rollout", "review"}
@@ -59,13 +66,35 @@ def load_blocks():
     return [json.loads(file.read_text(encoding="utf-8")) for file in sorted((APP_DIR / "content").glob("*.json"))]
 
 
-def course():
-    return {"blocks": [{**block, "lessons": [{k: v for k, v in lesson.items() if k not in PRIVATE_FIELDS}
-                                              for lesson in block["lessons"]]} for block in load_blocks()]}
+def subject_blocks(subject):
+    return [json.loads(path.read_text(encoding="utf-8"))
+            for path in sorted((APP_DIR / "content/ai" / subject).glob("*.json"))]
+
+
+AI_SUBJECT_DIRS = {"ai-math": "math", "ai-data-ml": "ml", "neural-networks": "nn", "nlp-transformers": "nlp", "llm-training": "llm", "vision-generative": "cv", "multimodal-audio": "mm", "llm-rag": "rag"}
+
+
+def course(course_id="java"):
+    if course_id in AI_SUBJECT_DIRS:
+        blocks = subject_blocks(AI_SUBJECT_DIRS[course_id])
+    elif course_id == "ai":
+        blocks = ai_course.blocks(APP_DIR)
+    else:
+        blocks = [block for block in load_blocks() if block.get("course", "java") == course_id]
+    return {"blocks": [{**block, "lessons": [{**{k: v for k, v in lesson.items() if k not in PRIVATE_FIELDS},
+                                              "course": course_id}
+                                             for lesson in block["lessons"]]} for block in blocks]}
 
 
 def find_lesson(lesson_id):
-    for block in load_blocks():
+    prefix = lesson_id.partition("-")[0] if isinstance(lesson_id, str) else None
+    if prefix in AI_SUBJECT_DIRS.values():
+        blocks = subject_blocks(prefix)
+    elif isinstance(lesson_id, str) and lesson_id.startswith("ai-m"):
+        blocks = ai_course.blocks(APP_DIR)
+    else:
+        blocks = load_blocks()
+    for block in blocks:
         for lesson in block["lessons"]:
             if lesson["id"] == lesson_id:
                 return lesson
@@ -147,6 +176,42 @@ def check_choice(lesson, choice):
             "checks": [{"name": "Разбор ответа", "passed": ok, "detail": detail}]}
 
 
+def check_lab(lesson, draft):
+    """Record evidence-based self assessment without pretending to run an external lab."""
+    try:
+        value = json.loads(draft)
+    except (ValueError, RecursionError):
+        value = {}
+    if not isinstance(value, dict):
+        value = {}
+    evidence = value.get("evidence") if isinstance(value.get("evidence"), str) else ""
+    reflection = value.get("reflection") if isinstance(value.get("reflection"), str) else ""
+    selected = value.get("checks") if isinstance(value.get("checks"), list) else []
+    criteria = lesson.get("labCriteria", [])
+    checks = []
+    for index, criterion in enumerate(criteria):
+        ok = index in selected
+        checks.append({"name": criterion, "passed": ok,
+                       "detail": "Критерий подтверждён в самопроверке." if ok else
+                                 "Выполни критерий и отметь его после получения доказательства."})
+    evidence_ok = len(evidence.strip()) >= 80
+    reflection_ok = len(reflection.strip()) >= 40
+    checks.extend([
+        {"name": "Ссылка на commit или подробный протокол результата", "passed": evidence_ok,
+         "detail": "Приложи воспроизводимое доказательство длиной не менее 80 символов; удали секреты." if not evidence_ok else
+                   "Доказательство сохранено. Платформа не выполняет внешний стенд автоматически."},
+        {"name": "Причина, сбой или граница решения", "passed": reflection_ok,
+         "detail": "Опиши не менее чем в 40 символах причину сбоя или предел полученного вывода." if not reflection_ok else
+                   "Рефлексия сохранена для рецензии."},
+    ])
+    passed_count = sum(item["passed"] for item in checks)
+    return {"passed": passed_count == len(checks), "score": round(100 * passed_count / max(1, len(checks))),
+            "checks": checks,
+            "summary": ("Самопроверка заполнена. Доказательства готовы к рецензии; внешний стенд автоматически не проверялся."
+                        if passed_count == len(checks) else
+                        f"Подтверждено пунктов: {passed_count} из {len(checks)}. Это чек-лист доказательств, а не запуск внешней лаборатории.")}
+
+
 def request_runner(payload, timeout):
     request = json.dumps(payload, ensure_ascii=False)
     try:
@@ -160,7 +225,7 @@ def request_runner(payload, timeout):
             raise OSError("runner failed")
         return response
     except (OSError, ValueError) as error:
-        raise ApiError(503, "Исполнитель Java временно недоступен. Черновик сохранён, повтори проверку.") from error
+        raise ApiError(503, "Исполнитель кода временно недоступен. Черновик сохранён, повтори проверку.") from error
 
 
 def run_java(code, tests):
@@ -223,14 +288,93 @@ def check_java(lesson, code):
         return {"passed": False, "score": 0, "summary": "Java не смогла собрать программу.",
                 "checks": [{"name": "Компиляция", "passed": False, "detail": failure(compiler, True)}],
                 "output": display(compiler["stderr"] + compiler["stdout"], 4000)}
+    return compare_runs(tests, response["runs"])
+
+
+def evaluate_python(lesson, code, check, value):
+    if not isinstance(value, str) or len(value) > 16000:
+        raise ApiError(400, "Ввод должен быть текстом длиной до 16 000 символов.")
+    project = lesson["id"] == "ai-m14-code"
+    tests = lesson["tests"] if check else []
+    values = [case["input"] for case in tests] if check else [value]
+    if project and not check and value.strip() not in {"", "events.csv", "events.jsonl"}:
+        raise ApiError(400, "Выбери файл events.csv или events.jsonl.")
+    response = request_runner({"mode": "python", "code": code, "inputs": values,
+                               "project": project, "check": check}, 15 + 3 * len(values))
+    runs = response["runs"]
+    run = runs[0]
+    output = display(run["stdout"] + run["stderr"], 12000)
+    ok = run["status"] == "ok"
+    if not check:
+        return {"ok": ok, "detail": "Программа завершилась." if ok else python_error(run), "output": output}
+    if project:
+        return {"passed": ok, "score": 100 if ok else 0, "summary": "Приёмка пройдена." if ok else "Проверь отчёт ниже.",
+                "output": output, "checks": [{"name": "Приёмка Workbench", "passed": ok,
+                                              "detail": "Проверены оба формата и граничные случаи." if ok else python_error(run)}]}
+    return compare_runs(tests, runs, python_error)
+
+
+def python_error(run):
+    return {"timeout": "Время выполнения истекло.", "overflow": "Вывод превысил 16 КБ."}.get(
+        run["status"], "Python завершился с ошибкой. Подробности приведены в выводе.")
+
+
+def workspace_run(data):
+    mode = data.get("mode")
+    if mode == "notebook":
+        cells = data.get("cells")
+        if (not isinstance(cells, list) or not 1 <= len(cells) <= 20
+                or any(not isinstance(cell, str) for cell in cells)
+                or sum(map(len, cells)) > MAX_TEXT):
+            raise ApiError(400, "В ноутбуке поддерживается до 20 ячеек и до 48 000 символов кода.")
+        payload = {"mode": mode, "cells": cells}
+    elif mode == "terminal":
+        files, script, cwd = data.get("files"), data.get("script"), data.get("cwd")
+        args, stdin = data.get("args", []), data.get("stdin", "")
+        if (not isinstance(files, dict) or len(files) > 30
+                or any(not workspace_path(name) or not isinstance(value, str) for name, value in files.items())
+                or sum(map(len, files.values())) > MAX_TEXT
+                or not workspace_path(script) or script not in files or not script.endswith(".py")
+                or (cwd != "" and not workspace_path(cwd))
+                or not isinstance(args, list) or len(args) > 12
+                or any(not isinstance(arg, str) or len(arg) > 240 or "\x00" in arg for arg in args)
+                or not isinstance(stdin, str) or len(stdin) > 16000):
+            raise ApiError(400, "Проверь файл .py, путь и размеры файлов, аргументов и ввода.")
+        for path in [*files, cwd]:
+            parts = path.split("/")
+            if any("/".join(parts[:i]) in files for i in range(1, len(parts))):
+                raise ApiError(400, "Один из путей использует файл как папку.")
+        if cwd in files:
+            raise ApiError(400, "Текущий путь должен быть папкой.")
+        payload = {"mode": mode, "files": files, "script": script, "cwd": cwd, "args": args, "stdin": stdin}
+    else:
+        raise ApiError(400, "Выбери ноутбук или терминал.")
+    if not JAVA_SLOTS.acquire(blocking=False):
+        raise ApiError(429, "Исполнитель занят. Повтори запуск через несколько секунд.")
+    try:
+        run = request_runner(payload, 12)
+    finally:
+        JAVA_SLOTS.release()
+    ok = run["status"] == "ok"
+    return {"ok": ok, "detail": "Готово." if ok else python_error(run),
+            "stdout": run["stdout"], "stderr": run["stderr"], "exitCode": run["returncode"]}
+
+
+def workspace_path(path):
+    return isinstance(path, str) and len(path) <= 180 and re.fullmatch(
+        r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*", path
+    ) is not None
+
+
+def compare_runs(tests, runs, diagnose=failure):
     checks = []
     output = ""
-    for test, run in zip(tests, response["runs"], strict=True):
+    for test, run in zip(tests, runs, strict=True):
         actual = run["stdout"].replace("\r\n", "\n").rstrip("\n")
         expected = test["expected"].replace("\r\n", "\n").rstrip("\n")
         ok = run["status"] == "ok" and actual == expected
         if run["status"] != "ok":
-            detail = failure(run)
+            detail = diagnose(run)
             if not output:
                 output = display(run["stderr"] + run["stdout"], 4000)
         elif not ok:
@@ -247,7 +391,7 @@ def check_java(lesson, code):
     count = sum(item["passed"] for item in checks)
     return {"passed": count == len(tests), "score": round(100 * count / len(tests)),
             "summary": f"Пройдено проверок: {count} из {len(tests)}.", "checks": checks,
-            "output": output or display(response["runs"][0]["stdout"], 4000)}
+            "output": output or display(runs[0]["stdout"], 4000)}
 
 
 def describe_suite(baseline):
@@ -348,6 +492,27 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path.startswith(http_lab.BASE + "/"):
             return http_lab.handle(self, path)
+        if self.command in {"GET", "HEAD"} and path == timing_lab.BASE + "/scenarios":
+            return self.json({"version": timing_lab.VERSION, "scenarios": [
+                {"id": key, "title": item["title"], "story": item["story"], "base": item["base"]}
+                for key, item in timing_lab.SCENARIOS.items()]})
+        if self.command == "POST" and path == timing_lab.BASE + "/measure":
+            result = timing_lab.measure(self.read_json())
+            if result is None:
+                raise ApiError(400, "Неизвестный сценарий замера.")
+            return self.json(result)
+        if self.command == "POST" and path == "/api/ai/workspace":
+            return self.json(workspace_run(self.read_json()))
+        if self.command == "POST" and path == "/api/ai/example":
+            lesson = find_lesson(self.read_json().get("lessonId"))
+            if not lesson.get("example") or not lesson["id"].startswith("ai-m"):
+                raise ApiError(404, "В этом уроке нет примера Python.")
+            if not JAVA_SLOTS.acquire(blocking=False):
+                raise ApiError(429, "Исполнитель занят, попробуй запустить пример ещё раз.")
+            try:
+                return self.json(evaluate_python(lesson, lesson["example"], False, ""))
+            finally:
+                JAVA_SLOTS.release()
         if path == "/api/masters/dossier":
             if self.command in {"GET", "HEAD"}:
                 return self.json(dossier())
@@ -359,6 +524,26 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"status": "ok"})
             if path == "/api/course":
                 return self.json(course())
+            if path == "/api/ai/rag":
+                return self.json(course("llm-rag"))
+            if path == "/api/ai/mm":
+                return self.json(course("multimodal-audio"))
+            if path == "/api/ai/cv":
+                return self.json(course("vision-generative"))
+            if path == "/api/ai/llm":
+                return self.json(course("llm-training"))
+            if path == "/api/ai/nlp":
+                return self.json(course("nlp-transformers"))
+            if path == "/api/ai/nn":
+                return self.json(course("neural-networks"))
+            if path == "/api/ai/ml":
+                return self.json(course("ai-data-ml"))
+            if path == "/api/ai/math":
+                return self.json(course("ai-math"))
+            if path == "/api/ai/course":
+                return self.json(course("ai"))
+            if path == "/api/devops/course":
+                return self.json(course("devops"))
             if path == "/api/progress":
                 return self.json(progress())
             static = APP_DIR / "static"
@@ -371,7 +556,7 @@ class Handler(BaseHTTPRequestHandler):
             data = self.read_json()
             with pg_slot():
                 if path == "/api/sql/preview":
-                    return self.json(postgres_lab.preview(data.get("code")))
+                    return self.json(postgres_lab.preview(data.get("code"), data.get("dataset") or postgres_lab.FIXTURES[0][0]))
                 if data:
                     raise ApiError(400, "Для фиксированного опыта передай пустой объект {}.")
                 return self.json(postgres_lab.race())
@@ -382,15 +567,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/draft":
             save_draft(lesson["id"], data.get("draft"))
             return self.json({"saved": True})
-        if path == "/api/run" and lesson["kind"] not in {"java", "junit", "sql"}:
-            raise ApiError(400, "Свободный запуск доступен для Java, JUnit и запросов SQL.")
-        if lesson["kind"] in {"java", "junit"}:
+        if path == "/api/run" and lesson["kind"] not in {"python", "java", "junit", "sql"}:
+            raise ApiError(400, "Свободный запуск доступен для Python, Java, JUnit и запросов SQL.")
+        if lesson["kind"] in {"python", "java", "junit"}:
             code = data.get("code")
             save_draft(lesson["id"], code)
             if not JAVA_SLOTS.acquire(blocking=False):
                 raise ApiError(429, "Исполнитель уже проверяет решение. Повтори отправку через несколько секунд.")
             try:
-                if lesson["kind"] == "junit":
+                if lesson["kind"] == "python":
+                    result = evaluate_python(lesson, code, path == "/api/check", data.get("input", ""))
+                    if path == "/api/run":
+                        return self.json(result)
+                elif lesson["kind"] == "junit":
                     result = evaluate_junit(lesson, code, check=path == "/api/check")
                     if path == "/api/run":
                         return self.json(result)
@@ -404,12 +593,25 @@ class Handler(BaseHTTPRequestHandler):
             draft = data.get("code")
             save_draft(lesson["id"], draft)
             result = (check_cases(lesson, draft) if lesson["kind"] == "cases" else check_http_exercise(lesson, draft))
+        elif lesson["kind"] == "proto":
+            draft = data.get("code")
+            save_draft(lesson["id"], draft)
+            result = proto_lab.check(lesson, draft)
+        elif lesson["kind"] == "k6":
+            draft = data.get("code")
+            save_draft(lesson["id"], draft)
+            result = k6_lab.check(lesson, draft)
+        elif lesson["kind"] == "lab":
+            draft = data.get("code")
+            save_draft(lesson["id"], draft)
+            result = check_lab(lesson, draft)
         elif lesson["kind"] in {"sql", "pgddl"}:
             draft = data.get("code")
             save_draft(lesson["id"], draft)
             with pg_slot():
                 if path == "/api/run":
-                    return self.json(postgres_lab.preview(draft))
+                    role = (lesson.get("dataset") or {}).get("role") or postgres_lab.FIXTURES[0][0]
+                    return self.json(postgres_lab.preview(draft, role))
                 result = (grade_pg_schema(lesson, draft) if lesson["kind"] == "pgddl"
                           else postgres_lab.assess(lesson, draft))
         else:
@@ -433,6 +635,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
+    http_lab.DATABASE = str(Path(DATABASE).with_name("http-lab.sqlite3"))
     http_lab.initialize()
     with database() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -440,4 +644,6 @@ if __name__ == "__main__":
         conn.execute("""CREATE TABLE IF NOT EXISTS lessons (
             id TEXT PRIMARY KEY, draft TEXT NOT NULL DEFAULT '', passed INTEGER NOT NULL DEFAULT 0,
             score INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, feedback TEXT)""")
-    ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "8000"))
+    ThreadingHTTPServer((host, port), Handler).serve_forever()

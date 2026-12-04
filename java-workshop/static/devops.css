@@ -1,0 +1,42 @@
+.devops-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(190px, 0.8fr);
+  gap: clamp(20px, 4vw, 48px);
+  align-items: center;
+  margin: 24px 0 20px;
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.devops-overview h2 { margin: 10px 0; font-size: clamp(1.45rem, 3vw, 2.2rem); }
+.devops-overview p { max-width: 68ch; margin-bottom: 20px; color: var(--sub); line-height: 1.65; }
+.devops-progress { display: grid; gap: 10px; }
+.devops-progress > strong { font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1; letter-spacing: -0.06em; }
+.devops-progress > span, .devops-progress small { color: var(--sub); line-height: 1.5; }
+.devops-outcomes { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 28px; }
+.devops-outcomes span { padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--sub); font-size: 0.85rem; }
+.devops-sources { margin-top: 32px; }
+.devops-sources > p { max-width: 75ch; color: var(--sub); line-height: 1.65; }
+.devops-source-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; margin-top: 16px; }
+.devops-source { display: grid; gap: 8px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); background: var(--paper); text-decoration: none; transition: border-color 160ms ease-out, transform 160ms ease-out; }
+.devops-source:hover { border-color: var(--purple); transform: translateY(-1px); }
+.devops-source:focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }
+.devops-source strong { display: flex; align-items: center; gap: 6px; }
+.devops-source span { color: var(--sub); font-size: 0.88rem; line-height: 1.5; }
+.lab-criteria { display: grid; gap: 8px; margin: 20px 0; padding: 0; border: 0; }
+.lab-criteria legend { margin-bottom: 10px; font-weight: 700; }
+.lab-check { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; line-height: 1.5; }
+.lab-check:focus-within { outline: 3px solid var(--purple); outline-offset: 2px; }
+.lab-check input { width: 20px; height: 20px; flex: 0 0 auto; margin: 2px 0 0; accent-color: var(--purple); }
+.lab-field { display: grid; gap: 8px; margin-top: 18px; font-weight: 650; line-height: 1.5; }
+.lab-field textarea { width: 100%; resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); background: var(--bg); font: inherit; font-size: 1rem; line-height: 1.55; }
+.lab-field textarea:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px; border-color: var(--purple); }
+.lab-field small { color: var(--sub); font-weight: 400; }
+@media (max-width: 760px) {
+  .devops-overview { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .devops-source { transition: none; }
+  .devops-source:hover { transform: none; }
+}

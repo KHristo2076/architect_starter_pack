@@ -18,12 +18,6 @@ function masterIcon(block, index) {
   return `<span class="module-icon theme-${index % 5}">${icon(mastersGuides[block.id]?.icon || "cap")}</span>`;
 }
 
-function mastersEntry() {
-  if (!mastersBlocks().length) return "";
-  return `<a class="masters-entry" href="#masters"><span class="module-icon theme-0">${icon("cap")}</span>
-    <span><strong>Магистратура</strong><small>Архитектура программных систем на примере TicketFlow</small></span>${icon("chevron", "push")}</a>`;
-}
-
 function mastersBlockIntro(block) {
   const recall = (mastersGuides[block.id]?.recall || [])
     .map(id => state.lessons.find(l => l.id === id)).filter(Boolean);
@@ -32,31 +26,11 @@ function mastersBlockIntro(block) {
     `<h4>${esc(section.title)}</h4><p>${esc(section.text)}</p>`).join("");
   return `<a class="btn secondary master-read" href="#seminar/${esc(block.id)}">${icon("book")}Читать теорию блока целиком</a>
     ${introduction ? `<details class="master-intro"><summary>Введение в блок</summary>${introduction}</details>` : ""}
-    ${links ? `<div class="master-recall"><strong>Повторить из основного курса</strong>${links}</div>` : ""}`;
+    ${links ? `<div class="master-recall"><strong>Повторить из предыдущих блоков</strong>${links}</div>` : ""}`;
 }
 
-function mastersPage(id) {
-  const blocks = mastersBlocks();
-  if (!blocks.length) return heading("Магистратура", "Материалы раздела пока недоступны.");
-  const lessons = blocks.flatMap(block => block.lessons);
-  const topics = blocks.reduce((count, block) => count + topicGroups(block.lessons).size, 0);
-  const completed = countDone(lessons);
-  const last = lastLesson("byteclass-last-masters") || lastLesson();
-  const next = lessons.find(l => l.id === last && !record(l.id).passed) ||
-    lessons.find(l => !record(l.id).passed) || lessons[0];
-  const action = completed === lessons.length ? "Повторить занятия" :
-    lessons.some(l => l.id === last || l.id in state.progress) ? "Продолжить занятия" : "Начать занятия";
-  const opened = blocks.find(b => b.id === id) || blocks.find(b => b.lessons.includes(next));
-  return `<section class="masters-cover">
-    <div><h1 class="page-title">Магистратура</h1>
-    <p>Спроектируй открытие продаж TicketFlow и защити решение. По ходу работы ты сравнишь архитектуры, разберёшь сбои и соберёшь доказательства для запуска.</p>
-    <a class="btn dark" href="${pathTo(next)}">${icon("book")}${action}</a></div>
-    <div class="masters-stats"><span>${icon("cap")}Архитектура программных систем</span>
-    <dl><div><dt>Блоки</dt><dd>${blocks.length}</dd></div><div><dt>Темы</dt><dd>${topics}</dd></div><div><dt>Занятия</dt><dd>${lessons.length}</dd></div></dl>
-    <div class="bar-label">Пройдено ${completed} из ${lessons.length}</div>${bar(100 * completed / lessons.length)}</div></section>
-    <div class="group-title"><h2>Блоки и занятия</h2></div><div class="program-list">
-    ${blocks.map((block, i) => availableProgram(block, i, block === opened)).join("")}</div>
-    <details class="masters-sources"><summary>Англоязычные материалы университетов</summary>
+function mastersSources() {
+  return `<details class="masters-sources"><summary>Англоязычные материалы университетов</summary>
     <p>Уроки TicketFlow написаны по-русски. Здесь можно сопоставить их с лекциями и заданиями трёх программ.</p>
     <ul><li><strong>Munster Technological University</strong> · Роль архитектора, Spring и событийная интеграция. <a href="https://donnachaforde.github.io/lectures/" target="_blank" rel="noopener">Оглавление лекций</a> · <a href="https://github.com/donnachaforde/donnachaforde.github.io/tree/main/lectures/published" target="_blank" rel="noopener">Слайды на GitHub</a></li>
     <li><strong>University of Queensland</strong> · Архитектурные стили, облачная инфраструктура и защита проекта. <a href="https://csse6400.uqcloud.net/schedule/" target="_blank" rel="noopener">Занятия по неделям</a> · <a href="https://github.com/CSSE6400/software-architecture" target="_blank" rel="noopener">Материалы на GitHub</a></li>
@@ -67,12 +41,12 @@ function mastersReader(block) {
   const chapters = block.lessons.map(l => `<article id="chapter-${esc(l.id)}" class="master-chapter" tabindex="-1" aria-labelledby="title-${esc(l.id)}">
     <p class="master-topic">${esc(l.topic)}</p><h2 id="title-${esc(l.id)}">${esc(l.title)}</h2><p class="chapter-lead">${esc(l.lead)}</p>
     ${theory(l, "source-" + l.id)}</article>`).join("");
-  return `<div class="master-reader"><a class="text-link" href="#masters/${esc(block.id)}">${icon("cap")}К блоку магистратуры</a>
+  return `<div class="master-reader"><a class="text-link" href="#program/${esc(block.id)}">${icon("cap")}К блоку курса</a>
     ${heading(block.title, block.description)}
     <nav class="reader-contents" aria-label="Оглавление блока"><h2>Содержание</h2><ol>
     ${block.lessons.map(l => `<li><a href="#seminar/${esc(block.id)}/${esc(l.id)}">${esc(l.title)}</a></li>`).join("")}</ol></nav>
     ${(block.seminar || []).map(s => `<section class="reader-intro"><h2>${esc(s.title)}</h2><p>${esc(s.text)}</p></section>`).join("")}
-    ${chapters}<a class="btn secondary" href="#masters/${esc(block.id)}">Вернуться к программе</a></div>`;
+    ${chapters}<a class="btn secondary" href="#program/${esc(block.id)}">Вернуться к программе</a></div>`;
 }
 
 const dossierSections = [

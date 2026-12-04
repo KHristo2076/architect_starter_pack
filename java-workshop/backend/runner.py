@@ -7,6 +7,7 @@ import secrets
 import signal
 import socketserver
 import subprocess
+import sys
 import tempfile
 import time
 import traceback
@@ -56,7 +57,8 @@ def invoke(command, cwd, uid, stdin, timeout):
         process = subprocess.Popen(
             command, cwd=cwd, stdin=subprocess.PIPE, stdout=output, stderr=errors,
             user=uid, group=uid, extra_groups=[], start_new_session=True, preexec_fn=limits,
-            env={"PATH": "/opt/java/openjdk/bin:/usr/bin:/bin", "HOME": str(cwd), "LANG": "C.UTF-8"}
+            env={"PATH": "/opt/java/openjdk/bin:/usr/bin:/bin", "HOME": str(cwd), "LANG": "C.UTF-8",
+                 "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
         )
         try:
             process.communicate(stdin.encode(), timeout=timeout)
@@ -73,7 +75,7 @@ def invoke(command, cwd, uid, stdin, timeout):
         stderr = errors.read(OUTPUT_LIMIT + 1)
         if max(len(stdout), len(stderr)) > OUTPUT_LIMIT:
             status = "overflow"
-        return {"status": status, "stdout": stdout[:OUTPUT_LIMIT].decode(errors="replace"),
+        return {"status": status, "returncode": process.returncode, "stdout": stdout[:OUTPUT_LIMIT].decode(errors="replace"),
                 "stderr": stderr[:OUTPUT_LIMIT].decode(errors="replace")}
 
 
@@ -106,6 +108,53 @@ def grade(code, inputs):
                     runs.append(invoke([JDK + "java", *VM_FLAGS, "-Djava.io.tmpdir=" + folder,
                                         "-cp", str(classes), "Main"], Path(folder), STUDENT_UID, value, 2.5))
         return {"compile": compilation, "runs": runs}
+
+
+def run_python(code, inputs, project=False, check=False):
+    runs = []
+    for value in inputs:
+        with tempfile.TemporaryDirectory(prefix="python-") as folder:
+            work = Path(folder)
+            source = work / ("workbench.py" if project else "main.py")
+            source.write_text(code, encoding="utf-8")
+            if project:
+                for name in ("events.csv", "events.jsonl"):
+                    (work / name).write_bytes((Path("/opt/ai") / name).read_bytes())
+            os.chown(work, STUDENT_UID, STUDENT_UID)
+            if project and check:
+                command = [sys.executable, "-I", "/opt/ai/check_workbench.py"]
+            else:
+                command = [sys.executable, "-I", str(source)]
+                if project:
+                    command.extend([value.strip() or "events.csv", "--seed", "42"])
+            runs.append(invoke(command, work, STUDENT_UID, value, 10 if project and check else 2.5))
+    return {"runs": runs}
+
+
+def run_python_workspace(job):
+    with tempfile.TemporaryDirectory(prefix="python-workspace-") as folder:
+        home = Path(folder)
+        os.chown(home, STUDENT_UID, STUDENT_UID)
+        mode = job["mode"]
+        args = [sys.executable, "-I", "/app/python_workspace.py", mode]
+        if mode == "notebook":
+            # The student can open the same sample files as in the course project.
+            for name in ("events.csv", "events.jsonl"):
+                (home / name).write_bytes((Path("/opt/ai") / name).read_bytes())
+            notebook = home / ".cells.json"
+            notebook.write_text(json.dumps(job["cells"], ensure_ascii=False), encoding="utf-8")
+            return invoke([*args, str(notebook)], home, STUDENT_UID, "", 5)
+
+        cwd = home / job["cwd"]
+        cwd.mkdir(parents=True, exist_ok=True)
+        for name, content in job["files"].items():
+            path = home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        for directory in home.rglob("*"):
+            os.chown(directory, STUDENT_UID, STUDENT_UID)
+        script = home / job["script"]
+        return invoke([*args, str(script), *job["args"]], cwd, STUDENT_UID, job["stdin"], 5)
 
 
 def junit_variant(code, subject, classpath):
@@ -160,7 +209,11 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             self.request.settimeout(4)
             request = json.loads(self.rfile.readline(512 * 1024))
-            if request.get("mode") == "junit":
+            if request.get("mode") == "python":
+                response = run_python(request["code"], request["inputs"], request.get("project"), request.get("check"))
+            elif request.get("mode") in {"notebook", "terminal"}:
+                response = run_python_workspace(request)
+            elif request.get("mode") == "junit":
                 response = grade_junit(request["code"], request["subject"], request.get("mutants", []), request.get("springMvc") is True)
             else:
                 response = grade(request["code"], request["inputs"])

@@ -1,0 +1,40 @@
+.nl-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.nl-panel {
+  min-width: 0;
+  padding: clamp(14px, 2vw, 24px);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.nl-panel h2 { font-size: 1rem; }
+.nl-panel .editor:not(:modal) .edit-grid { height: clamp(310px, 47vh, 570px); }
+.nl-toolbar { justify-content: space-between; }
+.nl-toolbar, .nl-select, .nl-timeline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.nl-select select {
+  max-width: 100%;
+  padding: 7px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+}
+.nl-timeline { margin: 12px 0; }
+.nl-timeline label { min-width: 5.8em; }
+.nl-timeline input { flex: 1; min-width: 75px; accent-color: var(--purple); }
+.nl-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.nl-charts figure { margin: 0 0 16px; }
+.nl-charts svg { display: block; width: 100%; height: auto; max-height: 235px; }
+.nl-charts svg text { font: 11px Inter, sans-serif; fill: var(--ink); }
+.nl-charts figcaption, #nl-status { color: var(--sub); font-size: .9rem; }
+.nl-zero { --region: color-mix(in srgb, var(--purple) 25%, var(--paper)); }
+.nl-one { --region: color-mix(in srgb, var(--green) 62%, var(--paper)); }
+.nl-charts :is(.nl-zero, .nl-one) { fill: var(--region); }
+.nl-key { margin-right: .22em; display: inline-block; width: .85em; height: .85em; background: var(--region); border: 1px solid var(--faint); border-radius: 3px; }
+.nl-trace { padding: 12px; margin-top: 12px; background: var(--lilac); border-radius: 8px; overflow-wrap: anywhere; }
+@media (max-width: 1120px) { .nl-layout { grid-template-columns: minmax(0, 1fr); } }

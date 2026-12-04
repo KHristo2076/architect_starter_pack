@@ -1012,6 +1012,686 @@
       "explanation": "RUNTIME удерживает метку для JVM. Проверка должна читать аннотацию именно с того метода, на котором она размещена."
     },
     {
+      "id": "seat-map-predict",
+      "title": "Практикум · Последнее кресло: две брони A7",
+      "topic": "Практикум · Последнее кресло",
+      "minutes": 15,
+      "lead": "Два покупателя выбирают кресло A7 на разные концерты. Прежде чем писать реестр, предскажи, что окажется в Map.",
+      "theory": [
+        {
+          "title": "Один номер в двух залах",
+          "text": "Кресло A7 есть на каждом концерте. Если ключом Map служит только номер места, брони разных концертов сражаются за одну запись: вторая put молча заменяет первую. Map не сообщает о замене — она просто возвращает прежнее значение, которое никто не читает.",
+          "diagram": [
+            "Бронь 1 · концерт 10 · A7",
+            "Бронь 2 · концерт 11 · A7",
+            "Оба ключа — «A7»",
+            "Одна запись в Map"
+          ]
+        },
+        {
+          "title": "Ключ из сеанса и места",
+          "text": "Пара «концерт : место» различает кресла разных залов: «10:A7» и «11:A7» — независимые записи. Идентификатор брони остаётся значением: по нему отмена находит, какое именно место освобождать.",
+          "code": "Map<String, String> seatOwner = new HashMap<>();\nseatOwner.put(\"10:A7\", \"b-1\");\nseatOwner.put(\"11:A7\", \"b-2\");"
+        }
+      ],
+      "task": "Реестр хранит Map<String, String>, где ключ — только номер места, значение — идентификатор брони. Выполняются две брони: концерт 10, место A7, бронь b-1; затем концерт 11, место A7, бронь b-2. Предскажи содержимое Map и поведение отмены.",
+      "kind": "cases",
+      "cases": [
+        {
+          "id": "map-size",
+          "label": "Размер Map после обеих броней",
+          "options": [
+            "1 запись",
+            "2 записи",
+            "4 записи"
+          ]
+        },
+        {
+          "id": "map-value",
+          "label": "Что вернёт get(\"A7\")",
+          "options": [
+            "Бронь b-1",
+            "Бронь b-2",
+            "null"
+          ]
+        },
+        {
+          "id": "better-key",
+          "label": "Ключ, который различает кресла разных концертов",
+          "options": [
+            "Только место: \"A7\"",
+            "Сеанс и место: \"10:A7\"",
+            "Только идентификатор брони"
+          ]
+        },
+        {
+          "id": "late-cancel",
+          "label": "Бронь b-1 отменена, место продано b-2. Пришла повторная отмена b-1, и реестр просто делает remove(\"A7\")",
+          "options": [
+            "Место освободится у действующей брони b-2",
+            "Ничего не изменится",
+            "Удалятся обе брони"
+          ]
+        }
+      ],
+      "answer": [
+        0,
+        1,
+        1,
+        0
+      ],
+      "feedback": [
+        "Обе брони записали одно и то же место: вторая put заменила первую.",
+        "После замены под ключом «A7» лежит последняя запись — бронь b-2.",
+        "Пара «сеанс и место» указывает конкретное кресло; номер брони не подходит как ключ занятости.",
+        "Отмена без проверки владельца освобождает место, которое уже принадлежит другому покупателю."
+      ],
+      "starter": "{}",
+      "hints": [
+        "Map.put с существующим ключом не добавляет вторую запись, а заменяет значение.",
+        "Проследи, какая бронь считается владельцем места в момент повторной отмены."
+      ],
+      "reading": {
+        "book": "The Java Tutorials",
+        "author": "Oracle",
+        "chapter": "The Map Interface",
+        "url": "https://docs.oracle.com/javase/tutorial/collections/interfaces/map.html",
+        "takeaway": "Map связывает ключ с одним значением. Повторная запись по тому же ключу заменяет прежнее значение — выбор ключа решает, что именно считается «тем же самым»."
+      },
+      "level": 1,
+      "skill": "Ключи Map"
+    },
+    {
+      "id": "seat-registry",
+      "title": "Практикум · Реестр броней",
+      "topic": "Практикум · Последнее кресло",
+      "minutes": 35,
+      "lead": "Напиши реестр, который не продаст одно кресло дважды и не потеряет чужую бронь при отмене.",
+      "theory": [
+        {
+          "title": "Две карты вместо одной",
+          "text": "Занятость места и поиск брони — разные вопросы. Первая карта отвечает «кем занято это кресло»: ключ «концерт:место», значение — идентификатор брони. Вторая отвечает «какое кресло занимает эта бронь». Отмена идёт по идентификатору брони и освобождает именно её место.",
+          "diagram": [
+            "BOOK: карта мест",
+            "CANCEL: карта броней",
+            "Обе карты согласованы"
+          ]
+        },
+        {
+          "title": "Протокол учебной кассы",
+          "text": "Программа читает команды построчно до конца ввода. BOOK <event> <seat> <booking> отвечает OK <booking>, если пара «концерт, место» свободна, иначе BUSY <event> <seat>. CANCEL <booking> отвечает FREED <event> <seat> для действующей брони и UNKNOWN <booking>, если такой брони нет — в том числе когда она уже отменена."
+        }
+      ],
+      "task": "Реализуй реестр броней по протоколу из теории. Проверки подадут: одно и то же место на разные концерты, повторную бронь занятого места, отмену с повторной продажей и повторную отмену уже снятой брони.",
+      "kind": "java",
+      "starter": "import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        // Реестр броней. Ключ занятого места — пара «концерт:место»,\n        // значение — идентификатор брони. Запомни и обратную связь:\n        // какое место занимает каждая действующая бронь.\n        while (in.hasNextLine()) {\n            String line = in.nextLine().trim();\n            if (line.isEmpty()) continue;\n            String[] parts = line.split(\" \");\n            String command = parts[0];\n            if (command.equals(\"BOOK\")) {\n                // BOOK <event> <seat> <booking>\n                // Место свободно → выведи: OK <booking>\n                // Место занято  → выведи: BUSY <event> <seat>\n            } else if (command.equals(\"CANCEL\")) {\n                // CANCEL <booking>\n                // Бронь есть → сними её и выведи: FREED <event> <seat>\n                // Брони нет  → выведи: UNKNOWN <booking>\n            }\n        }\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Один номер в двух залах",
+          "input": "BOOK 10 A7 b-1\nBOOK 11 A7 b-2\nBOOK 10 A7 b-3\n",
+          "expected": "OK b-1\nOK b-2\nBUSY 10 A7",
+          "feedback": "Ключ только из места склеивает разные концерты. Собери ключ из концерта и места."
+        },
+        {
+          "name": "Отмена освобождает кресло",
+          "input": "BOOK 10 A7 b-1\nCANCEL b-1\nBOOK 10 A7 b-2\n",
+          "expected": "OK b-1\nFREED 10 A7\nOK b-2",
+          "feedback": "Отмена ищет место по идентификатору брони. После FREED место должно продаваться снова."
+        },
+        {
+          "name": "Повторная отмена неизвестна",
+          "input": "CANCEL b-9\nBOOK 10 B1 b-1\nCANCEL b-1\nCANCEL b-1\n",
+          "expected": "UNKNOWN b-9\nOK b-1\nFREED 10 B1\nUNKNOWN b-1",
+          "feedback": "После снятия брони забудь её идентификатор: повторная отмена отвечает UNKNOWN, а не FREED."
+        },
+        {
+          "name": "Соседние места не пересекаются",
+          "input": "BOOK 10 A7 b-1\nBOOK 10 A8 b-2\nBOOK 11 A7 b-3\nCANCEL b-2\nBOOK 10 A8 b-4\n",
+          "expected": "OK b-1\nOK b-2\nOK b-3\nFREED 10 A8\nOK b-4",
+          "feedback": "Сравнивай пару «концерт и место» целиком: A7 и A8 одного концерта — разные кресла."
+        }
+      ],
+      "hints": [
+        "Заведи две Map: «концерт:место» → бронь и бронь → «концерт:место».",
+        "При отмене удали запись из обеих карт, иначе повторная отмена увидит призрак.",
+        "Склей ключ строкой через двоеточие: event + \":\" + seat."
+      ],
+      "reading": {
+        "book": "Java API Documentation",
+        "author": "Oracle",
+        "chapter": "Interface Map<K,V>",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html",
+        "takeaway": "containsKey, get, put и remove — весь словарь реестра. remove возвращает прежнее значение: удобно сразу проверить, была ли такая запись."
+      },
+      "level": 2,
+      "skill": "Реестр с двумя картами"
+    },
+    {
+      "id": "seat-registry-fix",
+      "title": "Практикум · Запоздавшая отмена",
+      "topic": "Практикум · Последнее кресло",
+      "minutes": 35,
+      "lead": "Отмена первой брони пришла повторно — и освободила кресло, которое уже купил другой покупатель. Воспроизведи, исправь и предъяви контрпример.",
+      "theory": [
+        {
+          "title": "Симптом",
+          "text": "Бронь b-1 снята, кресло продано b-2, и тут сеть доставляет повторную отмену b-1. Реестр ниже находит место по старой брони и удаляет его без проверки: он не спрашивает, кто сейчас владеет креслом, и не забывает снятую бронь. Итог — FREED для b-2 и две действующие продажи одного кресла.",
+          "diagram": [
+            "CANCEL b-1",
+            "FREED 10 A7",
+            "BOOK b-2 → OK",
+            "CANCEL b-1 → FREED?!",
+            "A7 продано дважды"
+          ]
+        },
+        {
+          "title": "Два условия честной отмены",
+          "text": "Отмена действует, только если бронь ещё существует и всё ещё владеет своим местом. После успешной отмены идентификатор забыт: повторная отмена отвечает UNKNOWN. Эти два условия превращают повторную доставку в безопасную операцию."
+        }
+      ],
+      "task": "В редакторе — рабочая на первый взгляд версия реестра. Пробный запуск сценария «Запоздавшая отмена» покажет дефект: повторная отмена b-1 освобождает кресло действующей брони b-2. Локализуй причину, исправь реестр и добейся, чтобы контрпример падал на старой версии и проходил на твоей.",
+      "kind": "java",
+      "starter": "import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        Map<String, String> seatOwner = new HashMap<>();   // «концерт:место» → бронь\n        Map<String, String> bookingSeat = new HashMap<>(); // бронь → «концерт:место»\n        while (in.hasNextLine()) {\n            String line = in.nextLine().trim();\n            if (line.isEmpty()) continue;\n            String[] p = line.split(\" \");\n            if (p[0].equals(\"BOOK\")) {\n                String key = p[1] + \":\" + p[2];\n                if (seatOwner.containsKey(key)) {\n                    System.out.println(\"BUSY \" + p[1] + \" \" + p[2]);\n                } else {\n                    seatOwner.put(key, p[3]);\n                    bookingSeat.put(p[3], key);\n                    System.out.println(\"OK \" + p[3]);\n                }\n            } else if (p[0].equals(\"CANCEL\")) {\n                String key = bookingSeat.get(p[1]);\n                if (key == null) {\n                    System.out.println(\"UNKNOWN \" + p[1]);\n                } else {\n                    seatOwner.remove(key);\n                    System.out.println(\"FREED \" + key.replace(':', ' '));\n                }\n            }\n        }\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Запоздавшая отмена",
+          "input": "BOOK 10 A7 b-1\nCANCEL b-1\nBOOK 10 A7 b-2\nCANCEL b-1\nBOOK 10 A7 b-3\n",
+          "expected": "OK b-1\nFREED 10 A7\nOK b-2\nUNKNOWN b-1\nBUSY 10 A7",
+          "feedback": "Отмена b-1 пришла дважды. Снимай место, только если его владелец — отменяемая бронь, и забывай бронь после первой отмены."
+        },
+        {
+          "name": "Обычная работа реестра",
+          "input": "BOOK 10 A7 b-1\nBOOK 10 A8 b-2\nBOOK 11 A7 b-3\nCANCEL b-2\nBOOK 10 A8 b-4\n",
+          "expected": "OK b-1\nOK b-2\nOK b-3\nFREED 10 A8\nOK b-4",
+          "feedback": "Исправление не должно ломать обычные брони и отмены."
+        },
+        {
+          "name": "Отмена несостоявшейся брони",
+          "input": "BOOK 10 A7 b-1\nBOOK 10 A7 b-2\nCANCEL b-2\n",
+          "expected": "OK b-1\nBUSY 10 A7\nUNKNOWN b-2",
+          "feedback": "Бронь b-2 получила BUSY и не существует. Её «отмена» не должна трогать чужое кресло."
+        },
+        {
+          "name": "Два концерта, одно место",
+          "input": "BOOK 10 A7 b-1\nBOOK 11 A7 b-2\nCANCEL b-1\nBOOK 10 A7 b-3\n",
+          "expected": "OK b-1\nOK b-2\nFREED 10 A7\nOK b-3",
+          "feedback": "Отмена брони концерта 10 не трогает кресло A7 концерта 11."
+        }
+      ],
+      "hints": [
+        "Где реестр решает, чьё место освобождать? Он верит записи о брони, не спрашивая само место.",
+        "Перед remove сверь seatOwner.get(key) с отменяемой бронью.",
+        "После успешной отмены удали бронь из карты bookingSeat — тогда повтор ответит UNKNOWN."
+      ],
+      "reading": {
+        "book": "The Java Tutorials",
+        "author": "Oracle",
+        "chapter": "The Map Interface · Basic Operations",
+        "url": "https://docs.oracle.com/javase/tutorial/collections/interfaces/map.html",
+        "takeaway": "get, put и remove согласуются только через дисциплину: каждая операция реестра обновляет все карты, которые хранят взаимные ссылки."
+      },
+      "level": 3,
+      "skill": "Идемпотентная отмена"
+    },
+    {
+      "id": "seat-registry-defense",
+      "title": "Практикум · Две кассы и граница JVM",
+      "topic": "Практикум · Последнее кресло",
+      "minutes": 25,
+      "lead": "Кассу запускают в двух экземплярах. Покажи, где заканчивается гарантия реестра в памяти, и выбери владельца права на кресло.",
+      "theory": [
+        {
+          "title": "Гарантия одной JVM",
+          "text": "HashMap в памяти честно разводит потоки одного процесса, но у второй JVM — своя память и своя карта. Два экземпляра кассы не видят реестров друг друга: оба ответят OK на A7. Гарантия в памяти заканчивается на границе процесса."
+        },
+        {
+          "title": "Право на кресло хранит база",
+          "text": "Первичный ключ (event_id, seat_no) в PostgreSQL один на всех. Условный UPDATE занимает свободную строку, а вторая транзакция при Read Committed ждёт и перечитывает условие после COMMIT первой. База — владелец права; память кассы остаётся быстрым, но не авторитетным кэшем.",
+          "code": "UPDATE seats SET holder = ?\nWHERE event_id = ? AND seat_no = ? AND holder IS NULL;"
+        }
+      ],
+      "task": "Сначала запусти эксперимент: две транзакции продают последнее кресло условным UPDATE. Сверь прогноз с протоколом стенда. Затем заполни карточку решения: кто владеет правом на кресло, какую цену ты принимаешь и при каком условии пересмотришь выбор. Обе обоснованные позиции получают полный балл.",
+      "kind": "cases",
+      "adr": {
+        "context": "Кассу разворачивают в двух экземплярах за балансировщиком: старт продаж не удержать одним процессом. Сейчас занятость кресел хранит реестр в памяти JVM. Ошибка продажи одного кресла дважды недопустима: возврат с компенсацией обходится дороже медленной брони."
+      },
+      "pgLab": "race",
+      "cases": [
+        {
+          "id": "predict",
+          "label": "Прогноз для стенда: два условных UPDATE одной строки",
+          "options": [
+            "Обе кассы изменят по одной строке",
+            "Одна изменит строку, вторая — ноль строк"
+          ]
+        },
+        {
+          "id": "decision",
+          "label": "Владелец права на кресло",
+          "options": [
+            "Уникальный ключ (event_id, seat_no) в PostgreSQL",
+            "Реестр в памяти JVM при единственном экземпляре"
+          ]
+        },
+        {
+          "id": "arbiter",
+          "label": "Кто решает спор за A7",
+          "options": [
+            "Ограничение уникальности и блокировка строки в базе",
+            "Поток, первым вошедший в метод book() своей JVM"
+          ]
+        },
+        {
+          "id": "cost",
+          "label": "Какую цену принимаем",
+          "options": [
+            "Обращение к базе на каждую бронь и обработка конфликта уникальности",
+            "Право на кресло не переживает второй экземпляр кассы"
+          ]
+        },
+        {
+          "id": "review",
+          "label": "Когда пересмотреть выбор",
+          "options": [
+            "Конфликты уникальности стали заметной долей запросов на пике",
+            "Появился второй экземпляр кассы"
+          ]
+        }
+      ],
+      "answer": [
+        [
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "feedback": [
+        [
+          "Стенд подтверждает: вторая транзакция ждёт, перечитывает условие и не меняет ни одной строки.",
+          "Право на кресло фиксирует база — единственный общий арбитр двух касс.",
+          "Спор решают уникальный ключ и блокировка строки, а не порядок входа в метод.",
+          "Принятая цена: обращение к базе на каждую бронь и явная обработка конфликта.",
+          "Пересмотр по измерению: конфликты уникальности стали заметны в профиле пика."
+        ],
+        [
+          "Стенд подтверждает: вторая транзакция ждёт, перечитывает условие и не меняет ни одной строки.",
+          "Пока экземпляр один, реестр в памяти остаётся простым и быстрым владельцем права.",
+          "Внутри одной JVM спор решает порядок входа в синхронизированный метод.",
+          "Принятая цена: решение действует только до появления второго экземпляра кассы.",
+          "Пересмотр по событию: второй экземпляр кассы требует перенести право в базу."
+        ]
+      ],
+      "starter": "{}",
+      "hints": [
+        "Запусти эксперимент и сравни число изменённых строк у двух транзакций.",
+        "Сформулируй границу гарантии: при каком изменении состава системы твой механизм перестаёт работать?"
+      ],
+      "reading": {
+        "book": "PostgreSQL 17 Documentation",
+        "author": "PostgreSQL Global Development Group",
+        "chapter": "6.4. Constraints",
+        "url": "https://www.postgresql.org/docs/17/ddl-constraints.html",
+        "takeaway": "Уникальный ограничитель проверяется базой при каждой записи и действует для всех подключений сразу — в отличие от любой проверки в памяти одного приложения."
+      },
+      "level": 4,
+      "skill": "Граница гарантии JVM"
+    },
+    {
+      "id": "core2-clock-expiry",
+      "title": "Практикум · Истечение брони на границе",
+      "topic": "Практикум · Время и атомарность",
+      "level": 2,
+      "skill": "Тест с управляемыми часами",
+      "minutes": 25,
+      "lead": "Бронь истекает ровно в heldUntil. Напиши тест, который проверяет границу, не дожидаясь настоящих пятнадцати минут.",
+      "theory": [
+        {
+          "title": "Время как зависимость",
+          "text": "Класс получает Clock через конструктор, поэтому тест управляет временем: Clock.fixed ставит момент, Clock.offset сдвигает его на нужную длительность. Граница проверяется тремя показаниями: до истечения, ровно в heldUntil и после.",
+          "code": "var base = Clock.fixed(Instant.parse(\"2030-01-01T12:00:00Z\"), ZoneOffset.UTC);\nvar later = Clock.offset(base, Duration.ofMinutes(16));"
+        },
+        {
+          "title": "Строгость границы",
+          "text": "Бронь действует строго до heldUntil: в сам момент она уже недействительна. isBefore выражает это напрямую; форма «не позже» ошибочно оставляет бронь живой ещё одно мгновение."
+        }
+      ],
+      "task": "Проверяемый класс решает, действует ли бронь. Допиши тест границы: до истечения, ровно в момент heldUntil и после него. При проверке твой тест прогонят на исправной кассе и на двух версиях: одна смотрит настоящее время вместо часов, другая ошибается на границе.",
+      "kind": "junit",
+      "subject": "import java.time.*;\n\npublic class TicketOffice {\n    private final Clock clock;\n\n    public TicketOffice(Clock clock) { this.clock = clock; }\n\n    // Бронь действует строго до момента heldUntil: в сам момент она уже истекла.\n    public boolean active(Instant heldUntil) {\n        return clock.instant().isBefore(heldUntil);\n    }\n}\n",
+      "starter": "import java.time.*;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @Test void expiryBoundary() {\n        var noon = Instant.parse(\"2030-01-01T12:00:00Z\");\n        var clock = Clock.fixed(noon, ZoneOffset.UTC);\n        var office = new TicketOffice(clock);\n        var heldUntil = noon.plusSeconds(900);\n        // Проверь бронь до истечения, ровно в момент heldUntil и после него.\n        // Для «после» сдвинь часы: Clock.offset(clock, Duration.ofMinutes(16)).\n    }\n}\n",
+      "solution": "import java.time.*;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @Test void expiryBoundary() {\n        var noon = Instant.parse(\"2030-01-01T12:00:00Z\");\n        var clock = Clock.fixed(noon, ZoneOffset.UTC);\n        var office = new TicketOffice(clock);\n        var heldUntil = noon.plusSeconds(900);\n        assertTrue(office.active(heldUntil), \"За минуту до истечения бронь действует\");\n\n        var atExpiry = new TicketOffice(Clock.offset(clock, Duration.ofMinutes(15)));\n        assertFalse(atExpiry.active(heldUntil), \"В момент heldUntil бронь уже истекла\");\n\n        var after = new TicketOffice(Clock.offset(clock, Duration.ofMinutes(16)));\n        assertFalse(after.active(heldUntil), \"После истечения бронь недействительна\");\n    }\n}\n",
+      "mutants": [
+        {
+          "name": "Системное время вместо часов",
+          "source": "import java.time.*;\n\npublic class TicketOffice {\n    private final Clock clock;\n\n    public TicketOffice(Clock clock) { this.clock = clock; }\n\n    public boolean active(Instant heldUntil) {\n        return Instant.now().isBefore(heldUntil);\n    }\n}\n",
+          "feedback": "Касса читает Instant.now(). Проверь границу относительно фиксированных часов: системное время не совпадёт с ними."
+        },
+        {
+          "name": "Бронь жива ещё одно мгновение",
+          "source": "import java.time.*;\n\npublic class TicketOffice {\n    private final Clock clock;\n\n    public TicketOffice(Clock clock) { this.clock = clock; }\n\n    public boolean active(Instant heldUntil) {\n        return !clock.instant().isAfter(heldUntil);\n    }\n}\n",
+          "feedback": "В момент heldUntil бронь должна быть недействительна. Добавь проверку ровно на границе."
+        }
+      ],
+      "hints": [
+        "Clock.offset(clock, Duration.ofMinutes(15)) ставит часы ровно на heldUntil.",
+        "Нужны три проверки: true до, false на границе, false после."
+      ],
+      "reading": {
+        "book": "Java API Documentation",
+        "author": "Oracle",
+        "chapter": "Class Clock",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/Clock.html",
+        "takeaway": "Clock.fixed и Clock.offset позволяют воспроизвести любой момент без ожидания. Граничные условия проверяются точными моментами."
+      }
+    },
+    {
+      "id": "core2-atomic-race",
+      "title": "Практикум · Гонка за кресло по барьеру",
+      "topic": "Практикум · Время и атомарность",
+      "level": 3,
+      "skill": "Детерминированная гонка двух операций",
+      "minutes": 35,
+      "lead": "Два потока бронируют A7. Не надейся на удачу: заставь их встретиться в окне между проверкой и записью.",
+      "theory": [
+        {
+          "title": "Окно между проверкой и записью",
+          "text": "Дефект check-then-act живёт между containsKey и put: если второй поток проверит место до записи первого, оба решат, что кресло свободно. Поймать это случайным запуском трудно, поэтому касса принимает колбэк between — точку, где тест останавливает оба потока."
+        },
+        {
+          "title": "Барьер фиксирует порядок",
+          "text": "CyclicBarrier(2) выпускает оба потока ровно тогда, когда оба дошли до окна. Атомарная putIfAbsent решает спор даже при одновременном входе: победителем становится один. Проверка containsKey с последующей put такой гарантии не даёт.",
+          "code": "return seats.putIfAbsent(seat, Boolean.TRUE) == null;"
+        }
+      ],
+      "task": "Допиши тест: два потока бронируют A7, барьер останавливает обоих в окне between. Проверь, что успешна ровно одна бронь и в реестре одна запись. Тест должен проходить на атомарной версии и падать на check-then-act и на версии, которая всегда отвечает успехом.",
+      "kind": "junit",
+      "subject": "import java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\n\npublic class TicketOffice {\n    private final Map<String, Boolean> seats = new ConcurrentHashMap<>();\n\n    // between выполняется между чтением состояния и записью: окно для второго потока.\n    public boolean book(String seat, Runnable between) {\n        between.run();\n        return seats.putIfAbsent(seat, Boolean.TRUE) == null;\n    }\n\n    public int bookedCount() { return seats.size(); }\n}\n",
+      "starter": "import java.util.concurrent.*;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @Test void onlyOneBuyerGetsA7() throws Exception {\n        var office = new TicketOffice();\n        var barrier = new CyclicBarrier(2);\n        Runnable between = () -> {\n            try { barrier.await(2, TimeUnit.SECONDS); }\n            catch (Exception e) { throw new RuntimeException(e); }\n        };\n        // Запусти два потока: каждый бронирует A7 с этим between.\n        // Барьер гарантирует, что оба окажутся в окне одновременно.\n        // Проверь: успешна ровно одна бронь, bookedCount() == 1.\n    }\n}\n",
+      "solution": "import java.util.concurrent.*;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class TicketOfficeTest {\n    @Test void onlyOneBuyerGetsA7() throws Exception {\n        var office = new TicketOffice();\n        var barrier = new CyclicBarrier(2);\n        Runnable between = () -> {\n            try { barrier.await(2, TimeUnit.SECONDS); }\n            catch (Exception e) { throw new RuntimeException(e); }\n        };\n        try (var pool = Executors.newFixedThreadPool(2)) {\n            var first = pool.submit(() -> office.book(\"A7\", between));\n            var second = pool.submit(() -> office.book(\"A7\", between));\n            int wins = (first.get(3, TimeUnit.SECONDS) ? 1 : 0)\n                     + (second.get(3, TimeUnit.SECONDS) ? 1 : 0);\n            assertEquals(1, wins, \"Оба потока прошли окно: кресло должно достаться только одному\");\n            assertEquals(1, office.bookedCount(), \"В реестре ровно одна запись о брони A7\");\n        }\n    }\n}\n",
+      "mutants": [
+        {
+          "name": "Check-then-act без атомарности",
+          "source": "import java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\n\npublic class TicketOffice {\n    private final Map<String, Boolean> seats = new ConcurrentHashMap<>();\n\n    public boolean book(String seat, Runnable between) {\n        if (seats.containsKey(seat)) return false;\n        between.run();\n        seats.put(seat, Boolean.TRUE);\n        return true;\n    }\n\n    public int bookedCount() { return seats.size(); }\n}\n",
+          "feedback": "Оба потока прошли проверку до записи друг друга. Сравни число успешных броней с единицей."
+        },
+        {
+          "name": "Успех без проверки занятости",
+          "source": "import java.util.Map;\nimport java.util.concurrent.ConcurrentHashMap;\n\npublic class TicketOffice {\n    private final Map<String, Boolean> seats = new ConcurrentHashMap<>();\n\n    public boolean book(String seat, Runnable between) {\n        between.run();\n        seats.put(seat, Boolean.TRUE);\n        return true;\n    }\n\n    public int bookedCount() { return seats.size(); }\n}\n",
+          "feedback": "Метод всегда возвращает true. Проверь, что вторая бронь того же кресла не может быть успешной."
+        }
+      ],
+      "hints": [
+        "Сложи результаты двух Future: сколько true получилось?",
+        "future.get(3, TimeUnit.SECONDS) не даст тесту зависнуть, если реализация сломает протокол."
+      ],
+      "reading": {
+        "book": "Java API Documentation",
+        "author": "Oracle",
+        "chapter": "Class CyclicBarrier",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CyclicBarrier.html",
+        "takeaway": "Барьер синхронизирует потоки в заданной точке: гонка воспроизводится детерминированно, а не по воле планировщика."
+      }
+    },
+    {
+      "id": "core2-queue-bounded",
+      "title": "Практикум · Очередь заданий с пределом",
+      "topic": "Практикум · Очереди и пулы",
+      "level": 2,
+      "skill": "Ограниченная очередь FIFO",
+      "minutes": 25,
+      "lead": "Касса печатает чеки не быстрее трёх заданий в очереди. Реализуй очередь, которая не растёт бесконечно и не путает порядок.",
+      "theory": [
+        {
+          "title": "Предел вместо бесконечной очереди",
+          "text": "Очередь на 3 задания принимает OFFER, пока есть место; на переполнении отвечает FULL, не теряя уже принятые задания. POLL выдаёт строго в порядке поступления: первым пришло — первым ушло. После освобождения места очередь снова принимает работу.",
+          "diagram": [
+            "OFFER → ACCEPTED/FULL",
+            "POLL → FIFO",
+            "Освободилось место",
+            "Снова ACCEPTED"
+          ]
+        }
+      ],
+      "task": "Команды до конца ввода: OFFER <job> — ACCEPTED <job>, если в очереди меньше 3 заданий, иначе FULL <job>. POLL — очередное задание по FIFO или EMPTY, если очередь пуста. Реализуй на основе существующих коллекций Java.",
+      "kind": "java",
+      "starter": "import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        // Очередь на 3 задания. Порядок выдачи — строго FIFO.\n        while (in.hasNextLine()) {\n            String line = in.nextLine().trim();\n            if (line.isEmpty()) continue;\n            String[] p = line.split(\" \");\n            if (p[0].equals(\"OFFER\")) {\n                // ACCEPTED <job> или FULL <job>\n            } else if (p[0].equals(\"POLL\")) {\n                // Задание по FIFO или EMPTY\n            }\n        }\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Переполнение отклоняется",
+          "input": "OFFER j1\nOFFER j2\nOFFER j3\nOFFER j4\n",
+          "expected": "ACCEPTED j1\nACCEPTED j2\nACCEPTED j3\nFULL j4",
+          "feedback": "Ёмкость — три задания. Четвёртое получает FULL, первые три остаются в очереди."
+        },
+        {
+          "name": "Порядок FIFO",
+          "input": "OFFER j1\nOFFER j2\nPOLL\nPOLL\nPOLL\n",
+          "expected": "ACCEPTED j1\nACCEPTED j2\nj1\nj2\nEMPTY",
+          "feedback": "POLL выдаёт задания в порядке поступления, а на пустой очереди отвечает EMPTY."
+        },
+        {
+          "name": "Место освобождается",
+          "input": "OFFER j1\nOFFER j2\nOFFER j3\nPOLL\nOFFER j4\nPOLL\nPOLL\nPOLL\n",
+          "expected": "ACCEPTED j1\nACCEPTED j2\nACCEPTED j3\nj1\nACCEPTED j4\nj2\nj3\nj4",
+          "feedback": "После POLL место свободно: новое задание принимается и встаёт в конец очереди."
+        }
+      ],
+      "hints": [
+        "ArrayDeque хранит порядок FIFO: offerLast/addLast и pollFirst.",
+        "Перед добавлением сравни deque.size() с 3."
+      ],
+      "reading": {
+        "book": "Java API Documentation",
+        "author": "Oracle",
+        "chapter": "Interface Deque<E>",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Deque.html",
+        "takeaway": "Deque работает с двух сторон: добавление в хвост и изъятие с головы даёт честную очередь FIFO."
+      }
+    },
+    {
+      "id": "core2-pool-permits",
+      "title": "Практикум · Пул соединений на двоих",
+      "topic": "Практикум · Очереди и пулы",
+      "level": 2,
+      "skill": "Жизненный цикл разрешения в ограниченном пуле",
+      "minutes": 25,
+      "lead": "Два соединения на всех. Выдавай, возвращай и не позволяй одному клиенту вернуть чужое.",
+      "theory": [
+        {
+          "title": "Разрешение как ресурс",
+          "text": "Пул на 2 соединения выдаёт ACQUIRE, пока есть свободные: OK <id>. Когда оба заняты — FULL <id>. RELEASE возвращает соединение: RELEASED <id>. Нельзя вернуть соединение, которое не занято: такой RELEASE получает UNKNOWN <id>. Двойной возврат опасен: он создаёт ложное свободное место.",
+          "diagram": [
+            "ACQUIRE → OK/FULL",
+            "RELEASE → RELEASED",
+            "Повторный RELEASE → UNKNOWN"
+          ]
+        }
+      ],
+      "task": "Команды до конца ввода: ACQUIRE <id> — OK <id>, пока занято меньше 2 соединений и id ещё не занят; если id уже занят, ответь BUSY <id>; если пул полон — FULL <id>. RELEASE <id> — RELEASED <id> для занятого id и UNKNOWN <id> в остальных случаях.",
+      "kind": "java",
+      "starter": "import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        // Пул на 2 соединения. Храни занятые идентификаторы.\n        while (in.hasNextLine()) {\n            String line = in.nextLine().trim();\n            if (line.isEmpty()) continue;\n            String[] p = line.split(\" \");\n            if (p[0].equals(\"ACQUIRE\")) {\n                // OK <id>, BUSY <id> или FULL <id>\n            } else if (p[0].equals(\"RELEASE\")) {\n                // RELEASED <id> или UNKNOWN <id>\n            }\n        }\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Третье соединение лишнее",
+          "input": "ACQUIRE c1\nACQUIRE c2\nACQUIRE c3\n",
+          "expected": "OK c1\nOK c2\nFULL c3",
+          "feedback": "Пул выдаёт ровно два соединения. Третий ACQUIRE получает FULL."
+        },
+        {
+          "name": "Возврат освобождает место",
+          "input": "ACQUIRE c1\nACQUIRE c2\nRELEASE c1\nACQUIRE c3\n",
+          "expected": "OK c1\nOK c2\nRELEASED c1\nOK c3",
+          "feedback": "После RELEASED место свободно, и новый ACQUIRE успешен."
+        },
+        {
+          "name": "Двойной возврат отклоняется",
+          "input": "ACQUIRE c1\nRELEASE c1\nRELEASE c1\nRELEASE c9\n",
+          "expected": "OK c1\nRELEASED c1\nUNKNOWN c1\nUNKNOWN c9",
+          "feedback": "Вернуть можно только занятое соединение. Повторный и чужой RELEASE получают UNKNOWN."
+        },
+        {
+          "name": "Повторный захват того же id",
+          "input": "ACQUIRE c1\nACQUIRE c1\nRELEASE c1\nACQUIRE c1\n",
+          "expected": "OK c1\nBUSY c1\nRELEASED c1\nOK c1",
+          "feedback": "Занятый id отвечает BUSY, после возврата его можно занять снова."
+        }
+      ],
+      "hints": [
+        "Set<String> занятых id: add возвращает false, если id уже есть.",
+        "FULL проверяй по размеру множества занятых: set.size() == 2."
+      ],
+      "reading": {
+        "book": "Java API Documentation",
+        "author": "Oracle",
+        "chapter": "Interface Set<E>",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Set.html",
+        "takeaway": "Set не хранит дубликаты: add сообщает, был ли элемент новым. Это удобная модель занятых разрешений пула."
+      }
+    },
+    {
+      "id": "core2-barrier-order",
+      "title": "Практикум · Порядок двух операций",
+      "topic": "Практикум · Время и атомарность",
+      "level": 1,
+      "skill": "Прогноз исхода по порядку операций",
+      "minutes": 15,
+      "lead": "Прочитай сценарии двух потоков и предскажи исход: где барьер спасает, а где нужна атомарная операция.",
+      "theory": [
+        {
+          "title": "Три исхода одной схемы",
+          "text": "Два потока продают последнее кресло. Если оба сначала проверяют containsKey, а потом делают put, исход зависит от порядка: второй успел проверить до записи первого — будут две продажи. Барьер между проверкой и записью делает этот худший порядок гарантированным. Атомарная putIfAbsent убирает окно: исход один независимо от порядка.",
+          "diagram": [
+            "Проверка",
+            "Окно",
+            "Запись",
+            "Один или два билета?"
+          ]
+        }
+      ],
+      "task": "Предскажи исход четырёх сценариев двух потоков на одном кресле A7.",
+      "kind": "cases",
+      "cases": [
+        {
+          "id": "check-act",
+          "label": "Оба потока: containsKey → барьер → put",
+          "options": [
+            "Обе брони успешны: оба прошли проверку до записей",
+            "Успешна одна бронь",
+            "Оба получат false"
+          ]
+        },
+        {
+          "id": "atomic",
+          "label": "Оба потока: барьер → putIfAbsent",
+          "options": [
+            "Успешна ровно одна бронь: операция атомарна",
+            "Обе успешны: барьер синхронизировал потоки",
+            "Результат зависит от планировщика"
+          ]
+        },
+        {
+          "id": "lucky",
+          "label": "Без барьера, check-then-act: второй поток начал после записи первого",
+          "options": [
+            "Успешна одна бронь, но это везение, а не гарантия",
+            "Всегда будут две продажи",
+            "Всегда одна: так работает любой код"
+          ]
+        },
+        {
+          "id": "guarantee",
+          "label": "Что доказывает тест с барьером",
+          "options": [
+            "Окно воспроизводится при каждом запуске: проверка и запись не атомарны",
+            "Код потокобезопасен при любых обстоятельствах",
+            "Барьер ускоряет выполнение программы"
+          ]
+        }
+      ],
+      "answer": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "feedback": [
+        "Барьер останавливает обоих после проверки: оба видят свободное кресло и оба записывают бронь.",
+        "putIfAbsent атомарна: при одновременном входе побеждает один, второй получает неуспех.",
+        "Удачный порядок скрывает дефект. Отсутствие гонки в одном прогоне не доказывает её отсутствие вообще.",
+        "Барьер превращает случайную гонку в воспроизводимый сценарий: дефект ловится при каждом запуске."
+      ],
+      "starter": "{}",
+      "hints": [
+        "Проставь для каждого потока порядок: проверка, барьер, запись. Что видит второй в момент проверки?",
+        "Атомарная операция не оставляет окна между чтением и записью."
+      ],
+      "reading": {
+        "book": "The Java Tutorials",
+        "author": "Oracle",
+        "chapter": "Concurrency · Synchronization",
+        "url": "https://docs.oracle.com/javase/tutorial/essential/concurrency/sync.html",
+        "takeaway": "Составное действие «проверить и записать» атомарно только при защите целиком. Порядок операций двух потоков решает исход."
+      }
+    },
+    {
+      "id": "core2-collectors-report",
+      "title": "Практикум · Отчёт по концертам через Stream",
+      "topic": "Практикум · Время и атомарность",
+      "level": 2,
+      "skill": "Группировка и агрегация коллекторами",
+      "minutes": 25,
+      "lead": "Платежи приходят списком строк. Собери по ним отчёт по концертам: сколько платежей и сколько денег.",
+      "theory": [
+        {
+          "title": "Группировка коллектором",
+          "text": "Collectors.groupingBy раскладывает записи по ключу, а downstream-коллектор считает агрегат внутри группы: counting() для числа платежей, summingLong для суммы. Суммы в копейках считаем в long. Сортировка по ключу перед печатью делает отчёт воспроизводимым.",
+          "code": "Map<Integer, Long> revenue = payments.stream()\n    .collect(Collectors.groupingBy(p -> p.eventId,\n        Collectors.summingLong(p -> p.cents)));"
+        }
+      ],
+      "task": "Читай строки «<eventId> <paid_cents>» до конца ввода. Для каждого концерта выведи строку «<eventId> <число платежей> <сумма>» по возрастанию eventId. Используй Stream и коллекторы группировки; сумма должна быть long.",
+      "kind": "java",
+      "starter": "import java.util.*;\nimport java.util.stream.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        List<int[]> payments = new ArrayList<>();\n        while (in.hasNextLine()) {\n            String line = in.nextLine().trim();\n            if (line.isEmpty()) continue;\n            String[] p = line.split(\" \");\n            payments.add(new int[]{Integer.parseInt(p[0]), Integer.parseInt(p[1])});\n        }\n        // Сгруппируй по eventId: число платежей и сумму в long.\n        // Выведи по возрастанию eventId: «<eventId> <count> <sum>».\n    }\n}\n",
+      "tests": [
+        {
+          "name": "Два концерта",
+          "input": "10 12500\n11 8000\n10 12500\n",
+          "expected": "10 2 25000\n11 1 8000",
+          "feedback": "Два платежа по 12500 — это count 2 и сумма 25000 для концерта 10."
+        },
+        {
+          "name": "Порядок по eventId",
+          "input": "11 8000\n10 12500\n12 9000\n",
+          "expected": "10 1 12500\n11 1 8000\n12 1 9000",
+          "feedback": "Строки отчёта идут по возрастанию eventId независимо от порядка ввода."
+        },
+        {
+          "name": "Большая сумма",
+          "input": "10 2000000000\n10 2000000000\n",
+          "expected": "10 2 4000000000",
+          "feedback": "Сумма считается в long: 4 миллиарда не помещаются в int."
+        }
+      ],
+      "hints": [
+        "Для пары «число и сумма» удобно посчитать два отображения: counting() и summingLong.",
+        "Отсортируй ключи TreeMap или stream().sorted() перед печатью."
+      ],
+      "reading": {
+        "book": "Java API Documentation",
+        "author": "Oracle",
+        "chapter": "Class Collectors",
+        "url": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html",
+        "takeaway": "groupingBy принимает downstream-коллектор: counting и summingLong превращают группу записей в нужный агрегат."
+      }
+    },
+    {
       "id": "core2-final",
       "topic": "Итоговая практика",
       "title": "Итог Core 2 · Сверка билетной кассы",

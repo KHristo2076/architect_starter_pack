@@ -1,0 +1,16 @@
+.rag-field { display:grid; gap:.35rem; margin:.7rem 0; }
+.rag-field :is(input,textarea) { box-sizing:border-box; width:100%; font:inherit; background:var(--field); color:var(--ink); border:1px solid var(--field-line); border-radius:8px; padding:.55rem; }
+.rag-field textarea { resize:vertical; }
+.rag-presets,.rag-threshold { display:flex; flex-wrap:wrap; gap:.4rem; }
+.rag-presets .btn { min-height:32px; padding:.35rem .6rem; }
+.rag-lab .math-sliders { margin:1rem 0; }
+.rag-lab h2 { margin:0 0 .65rem; }
+.rag-trace details { border-bottom:1px solid var(--line); padding:.6rem 0; overflow-wrap:anywhere; }
+.rag-trace summary { cursor:pointer; }
+.rag-trace p,.rag-summary,.rag-cites footer { font-size:.88rem; color:var(--sub); }
+.rag-cites blockquote { margin:.8rem 0; padding:.5rem .85rem; border-left:3px solid var(--purple); overflow-wrap:anywhere; }
+.rag-cites { margin-bottom:1.3rem; }
+.rag-windows p,.rag-threshold span { padding:.4rem .6rem; border:1px solid var(--line); border-radius:6px; }
+.rag-windows mark,.rag-on { background:var(--lilac); color:var(--ink); }
+.rag-payload { white-space:pre-wrap; overflow-wrap:anywhere; max-height:18rem; overflow:auto; font-size:.85rem; }
+.rag-cite { background:none; color:var(--deep); border:0; padding:.2rem 0; font:inherit; text-decoration:underline; cursor:pointer; }

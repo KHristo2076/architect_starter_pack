@@ -1,0 +1,260 @@
+{
+  "id": "devops-k8s-internals",
+  "course": "devops",
+  "title": "Kubernetes: надёжность и Hard Way",
+  "description": "Resources, probes, RBAC, NetworkPolicy, PKI, etcd и итоговый rollout.",
+  "stage": "Kubernetes",
+  "days": "Дни 56–60",
+  "source": "Kubernetes The Hard Way",
+  "sourceUrl": "https://github.com/mustufa5689/kubernetes-the-hard-way",
+  "lessons": [
+    {
+      "id": "devops-d56",
+      "day": 56,
+      "title": "Pending, OOMKill и NotReady: разные механизмы",
+      "topic": "Resources и probes",
+      "minutes": 180,
+      "lead": "Один Pod не помещается на узел, другой превышает memory, третий работает, но не готов. Научись различать их по событиям и статусам.",
+      "course": "devops",
+      "level": 3,
+      "skill": "Resources и probes",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Requests используются scheduler для размещения, limits ограничивают потребление. Превышение memory может вызвать OOMKill, CPU limit — throttling, недостаток requests — Pending. Startup защищает медленный старт, readiness управляет трафиком, liveness — перезапуском внутреннего сбоя. QoS зависит от сочетания requests и limits."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Создай Pod с чрезмерным requests и прочитай scheduler events. В отдельном контейнере воспроизведи OOM и найди lastState/exit reason. Настрой Notes API readiness на БД и liveness только на процесс. Останови БД: Pod должен исключаться из трафика без restart-шторма. Запиши ресурсы и единицы каждого опыта."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "CrashLoopBackOff является backoff после повторных сбоев, а не первопричиной. CPU limit выбор требует измерения throttling и latency. Liveness на внешнюю БД может массово перезапускать здоровые app Pods и усиливать инцидент."
+        }
+      ],
+      "reading": {
+        "book": "Kubernetes concepts",
+        "author": "Kubernetes project",
+        "chapter": "Декларативные объекты и контуры согласования",
+        "url": "https://kubernetes.io/docs/concepts/",
+        "takeaway": "CrashLoopBackOff является backoff после повторных сбоев, а не первопричиной. CPU limit выбор требует измерения throttling и latency. Liveness на внешнюю БД может массово перезапускать здоровые app Pods и усиливать инцидент."
+      },
+      "hints": [
+        "CrashLoopBackOff является backoff после повторных сбоев, а не первопричиной. CPU limit выбор требует измерения throttling и latency. Liveness на внешнюю БД может массово перезапускать здоровые app Pods и усиливать инцидент."
+      ],
+      "kind": "lab",
+      "activityTitle": "Лаборатория L25 · доказательство результата",
+      "task": "Выполни L25. Приложи доказательства Pending, OOMKill и NotReady, объяснение QoS и probes, повтор после исправления и отсутствие restart-шторма при отказе БД.",
+      "labCriteria": [
+        "Выполнен сценарий «Pending, OOMKill и NotReady: разные механизмы»; основной результат подтверждён воспроизводимой командой, тестом или отчётом.",
+        "Воспроизведён оговорённый сбой; причина доказана наблюдением, а исправление проверено повторным запуском.",
+        "README содержит прогноз, sanitized-доказательства и границу вывода; учебный стенд остановлен или очищен."
+      ],
+      "starter": "{\"evidence\": \"\", \"reflection\": \"\", \"checks\": []}",
+      "attachment": {
+        "label": "Открыть полное руководство L25",
+        "url": "/assets/devops-labs/L25.md"
+      }
+    },
+    {
+      "id": "devops-d57",
+      "day": 57,
+      "title": "Autoscaling и disruptions: метрика не создаёт ресурсы",
+      "topic": "HPA, PDB и capacity",
+      "minutes": 120,
+      "lead": "HPA видит нагрузку, но узел заполнен, а база уже насыщена. Число replicas само по себе не спасает пользовательский SLO.",
+      "course": "devops",
+      "level": 1,
+      "skill": "HPA, PDB и capacity",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "HPA меняет желаемое число replicas по выбранной метрике, но требует metrics, requests и свободной capacity. Cluster autoscaler добавляет узлы с задержкой и квотами. PDB ограничивает число добровольных disruptions, но не предотвращает аппаратный отказ. Внешний bottleneck БД может сделать дополнительные Pods бесполезными или вредными."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Создай ограниченный нагрузочный профиль и наблюдай метрику, решение HPA, scheduling и пользовательскую latency. Запиши задержку между нагрузкой и новыми Ready Pods. Для PDB смоделируй добровольный drain на учебном кластере и отдельно назови отказы вне его защиты. Проверь поведение при недоступной метрике."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "CPU average может не соответствовать очереди или задержке. Слишком быстрый scale down создаёт колебания. HPA без requests обычно не имеет нужной базы для CPU utilization. Вывод локального нагрузочного теста нельзя переносить на облако без повторения и квот."
+        }
+      ],
+      "reading": {
+        "book": "Kubernetes concepts",
+        "author": "Kubernetes project",
+        "chapter": "Декларативные объекты и контуры согласования",
+        "url": "https://kubernetes.io/docs/concepts/",
+        "takeaway": "CPU average может не соответствовать очереди или задержке. Слишком быстрый scale down создаёт колебания. HPA без requests обычно не имеет нужной базы для CPU utilization. Вывод локального нагрузочного теста нельзя переносить на облако без повторения и квот."
+      },
+      "hints": [
+        "CPU average может не соответствовать очереди или задержке. Слишком быстрый scale down создаёт колебания. HPA без requests обычно не имеет нужной базы для CPU utilization. Вывод локального нагрузочного теста нельзя переносить на облако без повторения и квот."
+      ],
+      "kind": "choice",
+      "activityTitle": "Проверь инженерную модель",
+      "task": "Почему HPA не гарантирует сохранение latency SLO при всплеске?",
+      "options": [
+        "HPA мгновенно создаёт любое число узлов без квот.",
+        "PDB защищает от всех аппаратных отказов.",
+        "Увеличение replicas всегда снижает нагрузку на PostgreSQL.",
+        "Метрика и scaling имеют задержку, нужны nodes и Ready Pods, а узким местом может оказаться БД или другая внешняя зависимость."
+      ],
+      "answer": 3,
+      "explanation": "Метрика и scaling имеют задержку, нужны nodes и Ready Pods, а узким местом может оказаться БД или другая внешняя зависимость. CPU average может не соответствовать очереди или задержке. Слишком быстрый scale down создаёт колебания. HPA без requests обычно не имеет нужной базы для CPU utilization. Вывод локального нагрузочного теста нельзя переносить на облако без повторения и квот.",
+      "feedback": [
+        "CPU average может не соответствовать очереди или задержке. Слишком быстрый scale down создаёт колебания. HPA без requests обычно не имеет нужной базы для CPU utilization. Вывод локального нагрузочного теста нельзя переносить на облако без повторения и квот.",
+        "CPU average может не соответствовать очереди или задержке. Слишком быстрый scale down создаёт колебания. HPA без requests обычно не имеет нужной базы для CPU utilization. Вывод локального нагрузочного теста нельзя переносить на облако без повторения и квот.",
+        "CPU average может не соответствовать очереди или задержке. Слишком быстрый scale down создаёт колебания. HPA без requests обычно не имеет нужной базы для CPU utilization. Вывод локального нагрузочного теста нельзя переносить на облако без повторения и квот.",
+        "Метрика и scaling имеют задержку, нужны nodes и Ready Pods, а узким местом может оказаться БД или другая внешняя зависимость. CPU average может не соответствовать очереди или задержке. Слишком быстрый scale down создаёт колебания. HPA без requests обычно не имеет нужной базы для CPU utilization. Вывод локального нагрузочного теста нельзя переносить на облако без повторения и квот."
+      ]
+    },
+    {
+      "id": "devops-d58",
+      "day": 58,
+      "title": "Минимальные права Kubernetes с негативными тестами",
+      "topic": "RBAC и NetworkPolicy",
+      "minutes": 180,
+      "lead": "Разреши только нужные чтения и сетевые flows, затем докажи, что запрещённые операции действительно отклоняются.",
+      "course": "devops",
+      "level": 3,
+      "skill": "RBAC и NetworkPolicy",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "RBAC авторизует действия API для identity, ServiceAccount представляет workload identity. `automountServiceAccountToken: false` уменьшает ненужный доступ. NetworkPolicy ограничивает потоки только при enforcing CNI. SecurityContext добавляет non-root, no privilege escalation, read-only FS и capabilities policy."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Создай read-only diagnostics ServiceAccount и проверь `kubectl auth can-i`: разрешённый list работает, delete pods и get secrets запрещены. Для Notes API отключи token. В кластере с поддерживаемым CNI примени default deny и разреши DNS, client→app, app→db. Проверь разрешённые и запрещённые соединения фактически."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Наличие NetworkPolicy YAML без enforcement ничего не доказывает. Wildcard RBAC и cluster-admin недопустимы для упрощения. Read-only root filesystem требует writable tmp для совместимости, но не должен открывать лишние hostPath. Namespace сам по себе не ограничивает все риски."
+        }
+      ],
+      "reading": {
+        "book": "OWASP DevSecOps Guideline",
+        "author": "OWASP",
+        "chapter": "Threat model, безопасность pipeline и supply chain",
+        "url": "https://owasp.org/www-project-devsecops-guideline/",
+        "takeaway": "Наличие NetworkPolicy YAML без enforcement ничего не доказывает. Wildcard RBAC и cluster-admin недопустимы для упрощения. Read-only root filesystem требует writable tmp для совместимости, но не должен открывать лишние hostPath. Namespace сам по себе не ограничивает все риски."
+      },
+      "hints": [
+        "Наличие NetworkPolicy YAML без enforcement ничего не доказывает. Wildcard RBAC и cluster-admin недопустимы для упрощения. Read-only root filesystem требует writable tmp для совместимости, но не должен открывать лишние hostPath. Namespace сам по себе не ограничивает все риски."
+      ],
+      "kind": "lab",
+      "activityTitle": "Лаборатория L26 · доказательство результата",
+      "task": "Выполни L26. Приложи Role/RoleBinding, негативные API и network тесты, securityContext, доказательство CNI enforcement и отсутствие лишнего ServiceAccount token.",
+      "labCriteria": [
+        "Выполнен сценарий «Минимальные права Kubernetes с негативными тестами»; основной результат подтверждён воспроизводимой командой, тестом или отчётом.",
+        "Воспроизведён оговорённый сбой; причина доказана наблюдением, а исправление проверено повторным запуском.",
+        "README содержит прогноз, sanitized-доказательства и границу вывода; учебный стенд остановлен или очищен."
+      ],
+      "starter": "{\"evidence\": \"\", \"reflection\": \"\", \"checks\": []}",
+      "attachment": {
+        "label": "Открыть полное руководство L26",
+        "url": "/assets/devops-labs/L26.md"
+      }
+    },
+    {
+      "id": "devops-d59",
+      "day": 59,
+      "title": "Hard Way: PKI, etcd и control plane без магии установщика",
+      "topic": "Kubernetes internals и Hard Way",
+      "minutes": 180,
+      "lead": "Разложи кластер на доверенные связи и контуры управления. Исторические команды изучаются критически, а не переносятся в production.",
+      "course": "devops",
+      "level": 3,
+      "skill": "Kubernetes internals и Hard Way",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Hard Way последовательно показывает compute, CA/TLS, kubeconfig, encryption, etcd, API server, controllers, scheduler, workers, CNI, DNS и smoke tests. Сертификат связывает identity и имена SAN, kubeconfig выбирает cluster/user/context, etcd требует кворума. Современный узел использует CRI-совместимый runtime; dockershim удалён в Kubernetes 1.24."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Нарисуй компоненты и trust boundaries, создай временную CA и сертификаты в VM, проверь SAN и ошибку неверного hostname. Сравни старый снимок с актуальной документацией. Для etcd объясни, почему два члена не сохраняют кворум при потере одного. Расширенная HA-установка выполняется только по актуальным первичным источникам."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Снимок 2019 года содержит Kubernetes 1.13 и устаревшие флаги. Smoke test не делает такой кластер production-ready. Не отключай TLS verification и не копируй CA key на workers. Managed Kubernetes уменьшает работу, но не отменяет RBAC, workload identity и backup приложения."
+        }
+      ],
+      "reading": {
+        "book": "Kubernetes The Hard Way",
+        "author": "Mustufa / Kelsey Hightower",
+        "chapter": "PKI, etcd, control plane, workers и smoke tests",
+        "url": "https://github.com/mustufa5689/kubernetes-the-hard-way",
+        "takeaway": "Снимок 2019 года содержит Kubernetes 1.13 и устаревшие флаги. Smoke test не делает такой кластер production-ready. Не отключай TLS verification и не копируй CA key на workers. Managed Kubernetes уменьшает работу, но не отменяет RBAC, workload identity и backup приложения."
+      },
+      "hints": [
+        "Снимок 2019 года содержит Kubernetes 1.13 и устаревшие флаги. Smoke test не делает такой кластер production-ready. Не отключай TLS verification и не копируй CA key на workers. Managed Kubernetes уменьшает работу, но не отменяет RBAC, workload identity и backup приложения."
+      ],
+      "kind": "lab",
+      "activityTitle": "Лаборатория L27 · доказательство результата",
+      "task": "Выполни L27. Приложи схему trust, certificate inventory без ключей, таблицу исторических/современных отличий, smoke matrix и объяснение кворума/restore.",
+      "labCriteria": [
+        "Выполнен сценарий «Hard Way: PKI, etcd и control plane без магии установщика»; основной результат подтверждён воспроизводимой командой, тестом или отчётом.",
+        "Воспроизведён оговорённый сбой; причина доказана наблюдением, а исправление проверено повторным запуском.",
+        "README содержит прогноз, sanitized-доказательства и границу вывода; учебный стенд остановлен или очищен."
+      ],
+      "starter": "{\"evidence\": \"\", \"reflection\": \"\", \"checks\": []}",
+      "attachment": {
+        "label": "Открыть полное руководство L27",
+        "url": "/assets/devops-labs/L27.md"
+      }
+    },
+    {
+      "id": "devops-d60",
+      "day": 60,
+      "title": "C3: Notes API переживает изменение и замену Pod",
+      "topic": "Kubernetes capstone",
+      "minutes": 120,
+      "lead": "Собери Kubernetes-версию Notes API с PostgreSQL и докажи не только deploy, но и готовность, хранение, безопасность и возврат.",
+      "course": "devops",
+      "level": 1,
+      "skill": "Kubernetes capstone",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Production-like workload объединяет Deployment, Service, configuration, probes, resources, RBAC и securityContext. PostgreSQL использует стабильное хранилище, а release связывается с digest. Пользовательский smoke и readiness важнее числа объектов. Каждый контроль закрывает отдельный класс отказов и требует негативного теста."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Выполни чистый deploy, создай note, удали app Pod и PostgreSQL Pod, проверь сохранность. Выпусти ошибочную readiness, наблюдай endpoints и верни предыдущий digest. Останови БД и докажи отсутствие restart-шторма. Проверь запрещённый API запрос и запись в read-only FS. Заверши rollback и очистку после backup."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Два локальных kind Pod не доказывают multi-AZ HA. StatefulSet не заменяет backup, NetworkPolicy не работает без enforcing CNI, а Running не равен Ready. Rollback после destructive migration может быть небезопасен; схема должна поддерживать обе версии."
+        }
+      ],
+      "reading": {
+        "book": "Kubernetes concepts",
+        "author": "Kubernetes project",
+        "chapter": "Декларативные объекты и контуры согласования",
+        "url": "https://kubernetes.io/docs/concepts/",
+        "takeaway": "Два локальных kind Pod не доказывают multi-AZ HA. StatefulSet не заменяет backup, NetworkPolicy не работает без enforcing CNI, а Running не равен Ready. Rollback после destructive migration может быть небезопасен; схема должна поддерживать обе версии."
+      },
+      "hints": [
+        "Два локальных kind Pod не доказывают multi-AZ HA. StatefulSet не заменяет backup, NetworkPolicy не работает без enforcing CNI, а Running не равен Ready. Rollback после destructive migration может быть небезопасен; схема должна поддерживать обе версии."
+      ],
+      "kind": "choice",
+      "activityTitle": "Проверь инженерную модель",
+      "task": "Какой пакет доказательств завершает C3?",
+      "options": [
+        "Чистый deploy, rollout/rollback, сохранение данных после recreate, правильные probes/resources и негативные security/network проверки.",
+        "Один `kubectl get pods` со статусом Running.",
+        "Наличие YAML со всеми возможными опциями без запуска.",
+        "Скриншот работающего приложения до обновления без проверки данных и возврата."
+      ],
+      "answer": 0,
+      "explanation": "Чистый deploy, rollout/rollback, сохранение данных после recreate, правильные probes/resources и негативные security/network проверки. Два локальных kind Pod не доказывают multi-AZ HA. StatefulSet не заменяет backup, NetworkPolicy не работает без enforcing CNI, а Running не равен Ready. Rollback после destructive migration может быть небезопасен; схема должна поддерживать обе версии.",
+      "feedback": [
+        "Чистый deploy, rollout/rollback, сохранение данных после recreate, правильные probes/resources и негативные security/network проверки. Два локальных kind Pod не доказывают multi-AZ HA. StatefulSet не заменяет backup, NetworkPolicy не работает без enforcing CNI, а Running не равен Ready. Rollback после destructive migration может быть небезопасен; схема должна поддерживать обе версии.",
+        "Два локальных kind Pod не доказывают multi-AZ HA. StatefulSet не заменяет backup, NetworkPolicy не работает без enforcing CNI, а Running не равен Ready. Rollback после destructive migration может быть небезопасен; схема должна поддерживать обе версии.",
+        "Два локальных kind Pod не доказывают multi-AZ HA. StatefulSet не заменяет backup, NetworkPolicy не работает без enforcing CNI, а Running не равен Ready. Rollback после destructive migration может быть небезопасен; схема должна поддерживать обе версии.",
+        "Два локальных kind Pod не доказывают multi-AZ HA. StatefulSet не заменяет backup, NetworkPolicy не работает без enforcing CNI, а Running не равен Ready. Rollback после destructive migration может быть небезопасен; схема должна поддерживать обе версии."
+      ]
+    }
+  ]
+}

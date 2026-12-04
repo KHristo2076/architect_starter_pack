@@ -1,0 +1,717 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="theme-color" content="#f8f8fb"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Support Vector Machines · ML Fundamentals</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ai-ml/reader.css"><script src="/theme.js"></script><main class="source-reader"><nav><a href="/#ai-course/ai-data-ml">Вернуться к курсу</a><a href="/ai-ml/index.html">Оглавление Phase 2</a><button class="btn secondary" id="theme-toggle" type="button" aria-pressed="false">Тёмная тема</button></nav><article lang="en"><h1 id="support-vector-machines">Support Vector Machines</h1><blockquote><p>Find the widest street between two classes. That is the entire idea.</p></blockquote><p><strong>Type:</strong> Build <strong>Language:</strong> Python <strong>Prerequisites:</strong> Phase 1 (Lessons 08 Optimization, 14 Norms and Distances, 18 Convex Optimization) <strong>Time:</strong> ~90 minutes</p><h2 id="learning-objectives">Learning Objectives</h2><ul><li>Implement a linear SVM from scratch using hinge loss and gradient descent on the primal formulation</li><li>Explain the maximum margin principle and identify support vectors from a trained model</li><li>Compare linear, polynomial, and RBF kernels and explain how the kernel trick avoids explicit high-dimensional mapping</li><li>Evaluate the tradeoff controlled by the C parameter between margin width and classification errors</li></ul><h2 id="the-problem">The Problem</h2><p>You have two classes of data points and need to draw a line (or hyperplane) separating them. Infinitely many lines could work. Which one should you pick?</p><p>The one with the biggest margin. The margin is the distance between the decision boundary and the nearest data points on each side. A wider margin means the classifier is more confident and generalizes better to unseen data.</p><p>This intuition leads to Support Vector Machines, one of the most mathematically elegant algorithms in ML. SVMs were the dominant classification method before deep learning and remain the best choice for small datasets, high-dimensional data, and problems where you need a principled, well-understood model with theoretical guarantees.</p><p>SVMs connect directly to Phase 1: the optimization is convex (Lesson 18), the margin is measured with norms (Lesson 14), and the kernel trick exploits dot products to handle nonlinear boundaries without ever computing in the high-dimensional space.</p><h2 id="the-concept">The Concept</h2><h3 id="the-maximum-margin-classifier">The maximum margin classifier</h3><p>Given linearly separable data with labels $y_i \in \lbrace -1, +1 \rbrace$ and feature vectors $x_i$, we want a hyperplane $w^T x + b = 0$ that separates the classes.</p><p>The distance from a point $x_i$ to the hyperplane is:</p><pre class="math"><code>\text{distance} = \frac{\lvert w^T x_i + b \rvert}{\lVert w \rVert}</code></pre><p>For a correctly classified point: $y_i (w^T x_i + b) &gt; 0$. The margin is twice the distance from the hyperplane to the nearest point on either side.</p><pre class="mermaid"><code>graph LR
+    subgraph Margin
+        direction TB
+        A[&quot;w^T x + b = +1&quot;] ~~~ B[&quot;w^T x + b = 0&quot;] ~~~ C[&quot;w^T x + b = -1&quot;]
+    end
+    D[&quot;+ class points&quot;] --&gt; A
+    E[&quot;- class points&quot;] --&gt; C
+    B --- F[&quot;Decision boundary&quot;]</code></pre><p>The optimization problem:</p><pre class="math"><code>\begin{aligned}
+\text{maximize} \quad &amp; \frac{2}{\lVert w \rVert} \quad \text{(the margin width)} \\
+\text{subject to} \quad &amp; y_i (w^T x_i + b) \ge 1 \quad \text{for all } i
+\end{aligned}</code></pre><p>Equivalently (minimizing $\lVert w \rVert^2$ is easier to optimize):</p><pre class="math"><code>\begin{aligned}
+\text{minimize} \quad &amp; \frac{1}{2} \lVert w \rVert^2 \\
+\text{subject to} \quad &amp; y_i (w^T x_i + b) \ge 1 \quad \text{for all } i
+\end{aligned}</code></pre><p>This is a convex quadratic program. It has a unique global solution. The data points that sit exactly on the margin boundaries (where $y_i (w^T x_i + b) = 1$) are the support vectors. They are the only points that determine the decision boundary. Move or remove any non-support-vector point, and the boundary does not change.</p><h3 id="support-vectors-the-critical-few">Support vectors: the critical few</h3><pre class="mermaid"><code>graph TD
+    subgraph Classification
+        SV1[&quot;Support Vector (+ class)&lt;br&gt;y(w&#39;x+b) = 1&quot;] --- DB[&quot;Decision Boundary&lt;br&gt;w&#39;x+b = 0&quot;]
+        DB --- SV2[&quot;Support Vector (- class)&lt;br&gt;y(w&#39;x+b) = 1&quot;]
+    end
+    O1[&quot;Other + points&lt;br&gt;(do not affect boundary)&quot;] -.-&gt; SV1
+    O2[&quot;Other - points&lt;br&gt;(do not affect boundary)&quot;] -.-&gt; SV2</code></pre><p>Most training points are irrelevant. Only the support vectors matter. This is why SVMs are memory-efficient at prediction time: you only need to store the support vectors, not the entire training set.</p><p>The number of support vectors also gives a bound on generalization error. Fewer support vectors relative to the dataset size means better generalization.</p><h3 id="soft-margin-handling-noise-with-the-c-parameter">Soft margin: handling noise with the C parameter</h3><p>Real data is rarely perfectly separable. Some points may be on the wrong side of the boundary, or inside the margin. The soft margin formulation allows violations by introducing slack variables.</p><pre class="math"><code>\begin{aligned}
+\text{minimize} \quad &amp; \frac{1}{2} \lVert w \rVert^2 + C \sum_i \xi_i \\
+\text{subject to} \quad &amp; y_i (w^T x_i + b) \ge 1 - \xi_i \\
+&amp; \xi_i \ge 0 \quad \text{for all } i
+\end{aligned}</code></pre><p>The slack variable $\xi_i$ measures how much point $i$ violates the margin. $C$ controls the trade-off:</p><table><thead><tr class="header"><th>$C$ value</th><th>Behavior</th></tr></thead><tbody><tr class="odd"><td>Large $C$</td><td>Penalizes violations heavily. Narrow margin, fewer misclassifications. Overfits</td></tr><tr class="even"><td>Small $C$</td><td>Allows more violations. Wide margin, more misclassifications. Underfits</td></tr></tbody></table><p>$C$ is the regularization strength, inverted. Large $C$ = less regularization. Small $C$ = more regularization.</p><h3 id="hinge-loss-the-svm-loss-function">Hinge loss: the SVM loss function</h3><p>The soft margin SVM can be rewritten as an unconstrained optimization:</p><pre class="math"><code>\text{minimize} \quad \frac{1}{2} \lVert w \rVert^2 + C \sum_i \max(0, 1 - y_i (w^T x_i + b))</code></pre><p>The term $\max(0, 1 - y_i f(x_i))$ is the hinge loss. It is zero when the point is correctly classified and beyond the margin. It is linear when the point is inside the margin or misclassified.</p><pre><code>Hinge loss for a single point:
+
+loss
+  |
+  | \
+  |  \
+  |   \
+  |    \
+  |     \_______________
+  |
+  +-----|-----|--------&gt;  y * f(x)
+       0     1
+
+Zero loss when y*f(x) &gt;= 1 (correctly classified, outside margin).
+Linear penalty when y*f(x) &lt; 1.</code></pre><p>Compare with logistic loss (logistic regression):</p><pre class="math"><code>\begin{aligned}
+\text{Hinge:} \quad &amp; \max(0, 1 - y f(x)) &amp;&amp; \text{Hard cutoff at margin} \\
+\text{Logistic:} \quad &amp; \log(1 + \exp(-y f(x))) &amp;&amp; \text{Smooth, never exactly zero}
+\end{aligned}</code></pre><p>Hinge loss produces sparse solutions (only support vectors have nonzero contribution). Logistic loss uses all data points. This makes SVMs more memory-efficient at prediction time.</p><h3 id="training-a-linear-svm-with-gradient-descent">Training a linear SVM with gradient descent</h3><p>You can train a linear SVM using gradient descent on the hinge loss plus L2 regularization, without solving the constrained QP:</p><pre class="math"><code>\begin{aligned}
+&amp; L(w, b) = \frac{\lambda}{2} \lVert w \rVert^2 + \frac{1}{n} \sum_i \max(0, 1 - y_i (w^T x_i + b)) \\[6pt]
+&amp; \text{Gradient with respect to } w\text{:} \\
+&amp; \quad \text{If } y_i (w^T x_i + b) \ge 1\text{:} \quad \frac{\partial L}{\partial w} = \lambda w \\
+&amp; \quad \text{If } y_i (w^T x_i + b) &lt; 1\text{:} \quad \frac{\partial L}{\partial w} = \lambda w - y_i x_i \\[6pt]
+&amp; \text{Gradient with respect to } b\text{:} \\
+&amp; \quad \text{If } y_i (w^T x_i + b) \ge 1\text{:} \quad \frac{\partial L}{\partial b} = 0 \\
+&amp; \quad \text{If } y_i (w^T x_i + b) &lt; 1\text{:} \quad \frac{\partial L}{\partial b} = -y_i
+\end{aligned}</code></pre><p>This is called the primal formulation. It runs in $O(n \cdot d)$ per epoch, where $n$ is the number of samples and $d$ is the number of features. For large, sparse, high-dimensional data (text classification), this is fast.</p><h3 id="the-dual-formulation-and-the-kernel-trick">The dual formulation and the kernel trick</h3><p>The Lagrangian dual of the SVM problem (from Phase 1 Lesson 18, KKT conditions) is:</p><pre class="math"><code>\begin{aligned}
+\text{maximize} \quad &amp; \sum_i \alpha_i - \frac{1}{2} \sum_{i,j} \alpha_i \alpha_j y_i y_j (x_i \cdot x_j) \\
+\text{subject to} \quad &amp; 0 \le \alpha_i \le C \\
+&amp; \sum_i \alpha_i y_i = 0
+\end{aligned}</code></pre><p>The dual only involves dot products $x_i \cdot x_j$ between data points. This is the key insight. Replace every dot product with a kernel function $K(x_i, x_j)$ and the SVM can learn nonlinear boundaries without ever computing the transformation explicitly.</p><pre class="math"><code>\begin{aligned}
+\text{Linear kernel:} \quad &amp; K(x, z) = x \cdot z \\
+\text{Polynomial kernel:} \quad &amp; K(x, z) = (x \cdot z + c)^d \\
+\text{RBF (Gaussian):} \quad &amp; K(x, z) = \exp(-\gamma \lVert x - z \rVert^2)
+\end{aligned}</code></pre><p>The RBF kernel maps data into an infinite-dimensional space. Points that are close in input space have kernel value near 1. Points that are far apart have kernel value near 0. It can learn any smooth decision boundary.</p><pre class="mermaid"><code>graph LR
+    subgraph &quot;Input Space (not separable)&quot;
+        A[&quot;Data points in 2D&lt;br&gt;circular boundary&quot;]
+    end
+    subgraph &quot;Feature Space (separable)&quot;
+        B[&quot;Data points in higher dim&lt;br&gt;linear boundary&quot;]
+    end
+    A --&gt;|&quot;Kernel trick&lt;br&gt;K(x,z) = phi(x).phi(z)&quot;| B</code></pre><p>The kernel trick computes the dot product in the high-dimensional space without ever going there. For the polynomial kernel of degree $d$ in $D$ dimensions, the explicit feature space has $O(D^d)$ dimensions. But $K(x, z)$ is computed in $O(D)$ time.</p><h3 id="svm-for-regression-svr">SVM for regression (SVR)</h3><p>Support Vector Regression fits a tube of width $\epsilon$ around the data. Points inside the tube have zero loss. Points outside the tube are penalized linearly.</p><pre class="math"><code>\begin{aligned}
+\text{minimize} \quad &amp; \frac{1}{2} \lVert w \rVert^2 + C \sum_i (\xi_i + \xi_i^*) \\
+\text{subject to} \quad &amp; y_i - (w^T x_i + b) \le \epsilon + \xi_i \\
+&amp; (w^T x_i + b) - y_i \le \epsilon + \xi_i^* \\
+&amp; \xi_i, \xi_i^* \ge 0
+\end{aligned}</code></pre><p>The $\epsilon$ parameter controls the tube width. Wider tube = fewer support vectors = smoother fit. Narrower tube = more support vectors = tighter fit.</p><h3 id="why-svms-lost-to-deep-learning-and-when-they-still-win">Why SVMs lost to deep learning (and when they still win)</h3><p>SVMs dominated ML from the late 1990s through the early 2010s. Deep learning surpassed them for several reasons:</p><table><thead><tr class="header"><th>Factor</th><th>SVMs</th><th>Deep learning</th></tr></thead><tbody><tr class="odd"><td>Feature engineering</td><td>Requires it</td><td>Learns features</td></tr><tr class="even"><td>Scalability</td><td>$O(n^2)$ to $O(n^3)$ for kernel</td><td>$O(n)$ per epoch with SGD</td></tr><tr class="odd"><td>Image/text/audio</td><td>Needs handcrafted features</td><td>Learns from raw data</td></tr><tr class="even"><td>Large datasets (&gt;100k)</td><td>Slow</td><td>Scales well</td></tr><tr class="odd"><td>GPU acceleration</td><td>Limited benefit</td><td>Massive speedup</td></tr></tbody></table><p>SVMs still win in these situations:</p><ul><li>Small datasets (hundreds to low thousands of samples)</li><li>High-dimensional sparse data (text with TF-IDF features)</li><li>When you need mathematical guarantees (margin bounds)</li><li>When training time must be minimal (linear SVM is very fast)</li><li>Binary classification with clear margin structure</li><li>Anomaly detection (one-class SVM)</li></ul><pre class="figure"><code>svm-margin</code></pre><h2 id="build-it">Build It</h2><h3 id="step-1-hinge-loss-and-gradient">Step 1: Hinge loss and gradient</h3><p>The foundation. Compute hinge loss for a batch and its gradient.</p><pre class="python"><code>def hinge_loss(X, y, w, b):
+    n = len(X)
+    total_loss = 0.0
+    for i in range(n):
+        margin = y[i] * (dot(w, X[i]) + b)
+        total_loss += max(0.0, 1.0 - margin)
+    return total_loss / n</code></pre><h3 id="step-2-linear-svm-via-gradient-descent">Step 2: Linear SVM via gradient descent</h3><p>Train by minimizing regularized hinge loss. No QP solver needed.</p><pre class="python"><code>class LinearSVM:
+    def __init__(self, lr=0.001, lambda_param=0.01, n_epochs=1000):
+        self.lr = lr
+        self.lambda_param = lambda_param
+        self.n_epochs = n_epochs
+        self.w = None
+        self.b = 0.0
+
+    def fit(self, X, y):
+        n_features = len(X[0])
+        self.w = [0.0] * n_features
+        self.b = 0.0
+
+        for epoch in range(self.n_epochs):
+            for i in range(len(X)):
+                margin = y[i] * (dot(self.w, X[i]) + self.b)
+                if margin &gt;= 1:
+                    self.w = [wj - self.lr * self.lambda_param * wj
+                              for wj in self.w]
+                else:
+                    self.w = [wj - self.lr * (self.lambda_param * wj - y[i] * X[i][j])
+                              for j, wj in enumerate(self.w)]
+                    self.b -= self.lr * (-y[i])
+
+    def predict(self, X):
+        return [1 if dot(self.w, x) + self.b &gt;= 0 else -1 for x in X]</code></pre><h3 id="step-3-kernel-functions">Step 3: Kernel functions</h3><p>Implement linear, polynomial, and RBF kernels.</p><pre class="python"><code>def linear_kernel(x, z):
+    return dot(x, z)
+
+def polynomial_kernel(x, z, degree=3, c=1.0):
+    return (dot(x, z) + c) ** degree
+
+def rbf_kernel(x, z, gamma=0.5):
+    diff = [xi - zi for xi, zi in zip(x, z)]
+    return math.exp(-gamma * dot(diff, diff))</code></pre><h3 id="step-4-margin-and-support-vector-identification">Step 4: Margin and support vector identification</h3><p>After training, identify which points are support vectors and compute the margin width.</p><pre class="python"><code>def find_support_vectors(X, y, w, b, tol=1e-3):
+    support_vectors = []
+    for i in range(len(X)):
+        margin = y[i] * (dot(w, X[i]) + b)
+        if abs(margin - 1.0) &lt; tol:
+            support_vectors.append(i)
+    return support_vectors</code></pre><p>See <code>code/svm.py</code> for the complete implementation with all demos.</p><h2 id="use-it">Use It</h2><p>With scikit-learn:</p><pre class="python"><code>from sklearn.svm import SVC, LinearSVC, SVR
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import Pipeline
+
+clf = Pipeline([
+    (&quot;scaler&quot;, StandardScaler()),
+    (&quot;svm&quot;, SVC(kernel=&quot;rbf&quot;, C=1.0, gamma=&quot;scale&quot;)),
+])
+clf.fit(X_train, y_train)
+print(f&quot;Accuracy: {clf.score(X_test, y_test):.4f}&quot;)
+print(f&quot;Support vectors: {clf[&#39;svm&#39;].n_support_}&quot;)</code></pre><p>Important: always scale your features before training an SVM. SVMs are sensitive to feature magnitudes because the margin depends on $\lVert w \rVert$, and unscaled features distort the geometry.</p><p>For large datasets, use <code>LinearSVC</code> (primal formulation, $O(n \cdot d)$ per epoch, linear in $n$) instead of <code>SVC</code> (dual formulation, $O(n^2)$ to $O(n^3){}$):</p><pre class="python"><code>from sklearn.svm import LinearSVC
+
+clf = Pipeline([
+    (&quot;scaler&quot;, StandardScaler()),
+    (&quot;svm&quot;, LinearSVC(C=1.0, max_iter=10000)),
+])</code></pre><h2 id="exercises">Exercises</h2><ol type="1"><li><p>Generate a 2D linearly separable dataset. Train your LinearSVM and identify the support vectors. Verify that the support vectors are the points closest to the decision boundary.</p></li><li><p>Vary $C$ from 0.001 to 1000 on a noisy dataset. Plot the decision boundary for each $C$ value. Observe the transition from wide margin (underfitting) to narrow margin (overfitting).</p></li><li><p>Create a dataset where class boundaries are circular (not linear). Show that a linear SVM fails. Compute the RBF kernel matrix and show that the classes become separable in the kernel-induced feature space.</p></li><li><p>Compare hinge loss vs logistic loss on the same dataset. Train a linear SVM and logistic regression. Count how many training points contribute to each model's decision boundary (support vectors vs all points).</p></li><li><p>Implement SVR (epsilon-insensitive loss). Fit it to $y = \sin(x) + \text{noise}$. Plot the epsilon tube around the predictions and highlight the support vectors (points outside the tube).</p></li></ol><h2 id="key-terms">Key Terms</h2><table><thead><tr class="header"><th>Term</th><th>What it actually means</th></tr></thead><tbody><tr class="odd"><td>Support vectors</td><td>The training points closest to the decision boundary. The only points that determine the hyperplane</td></tr><tr class="even"><td>Margin</td><td>The distance between the decision boundary and the nearest support vectors. SVMs maximize this</td></tr><tr class="odd"><td>Hinge loss</td><td>$\max(0, 1 - y f(x))$. Zero when correctly classified and outside the margin. Linear penalty otherwise</td></tr><tr class="even"><td>C parameter</td><td>Trade-off between margin width and classification errors. Large $C$ = narrow margin, small $C$ = wide margin</td></tr><tr class="odd"><td>Soft margin</td><td>SVM formulation that allows margin violations via slack variables. Handles non-separable data</td></tr><tr class="even"><td>Kernel trick</td><td>Computing dot products in a high-dimensional feature space without explicitly mapping to that space</td></tr><tr class="odd"><td>Linear kernel</td><td>$K(x, z) = x \cdot z$. Equivalent to standard dot product. For linearly separable data</td></tr><tr class="even"><td>RBF kernel</td><td>$K(x, z) = \exp(-\gamma \Vert x-z \Vert^2)$. Maps to infinite dimensions. Learns any smooth boundary</td></tr><tr class="odd"><td>Polynomial kernel</td><td>$K(x, z) = (x \cdot z + c)^d$. Maps to a feature space of polynomial combinations</td></tr><tr class="even"><td>Dual formulation</td><td>Reformulation of the SVM problem that depends only on dot products between data points. Enables kernels</td></tr><tr class="odd"><td>SVR</td><td>Support Vector Regression. Fits an epsilon-tube around the data. Points inside the tube have zero loss</td></tr><tr class="even"><td>Slack variables</td><td>$\xi_i$: measures how much a point violates the margin. Zero for correctly classified points outside margin</td></tr><tr class="odd"><td>Maximum margin</td><td>The principle of choosing the hyperplane that maximizes the distance to the nearest points of each class</td></tr></tbody></table><h2 id="further-reading">Further Reading</h2><ul><li><a href="https://link.springer.com/book/10.1007/978-1-4757-3264-1">Vapnik: The Nature of Statistical Learning Theory (1995)</a> - the foundational text on SVMs and statistical learning</li><li><a href="https://link.springer.com/article/10.1007/BF00994018">Cortes &amp; Vapnik: Support-vector networks (1995)</a> - the original SVM paper</li><li><a href="https://www.microsoft.com/en-us/research/publication/sequential-minimal-optimization-a-fast-algorithm-for-training-support-vector-machines/">Platt: Sequential Minimal Optimization (1998)</a> - the SMO algorithm that made SVM training practical</li><li><a href="https://scikit-learn.org/stable/modules/svm.html">scikit-learn SVM documentation</a> - practical guide with implementation details</li><li><a href="https://www.csie.ntu.edu.tw/~cjlin/libsvm/">LIBSVM: A Library for Support Vector Machines</a> - the C++ library behind most SVM implementations</li></ul>
+</article><h2>Исходники Python</h2><details><summary>svm.py</summary><pre><code>import math
+import random
+
+
+def dot(a, b):
+    return sum(ai * bi for ai, bi in zip(a, b))
+
+
+def vec_add(a, b):
+    return [ai + bi for ai, bi in zip(a, b)]
+
+
+def vec_sub(a, b):
+    return [ai - bi for ai, bi in zip(a, b)]
+
+
+def vec_scale(a, s):
+    return [ai * s for ai in a]
+
+
+def vec_norm(a):
+    return math.sqrt(dot(a, a))
+
+
+def linear_kernel(x, z):
+    return dot(x, z)
+
+
+def polynomial_kernel(x, z, degree=3, c=1.0):
+    return (dot(x, z) + c) ** degree
+
+
+def rbf_kernel(x, z, gamma=0.5):
+    diff = vec_sub(x, z)
+    return math.exp(-gamma * dot(diff, diff))
+
+
+def hinge_loss(X, y, w, b):
+    n = len(X)
+    total = 0.0
+    for i in range(n):
+        margin = y[i] * (dot(w, X[i]) + b)
+        total += max(0.0, 1.0 - margin)
+    return total / n
+
+
+def svm_objective(X, y, w, b, lambda_param):
+    reg = 0.5 * lambda_param * dot(w, w)
+    loss = hinge_loss(X, y, w, b)
+    return reg + loss
+
+
+class LinearSVM:
+    def __init__(self, lr=0.001, lambda_param=0.01, n_epochs=1000):
+        self.lr = lr
+        self.lambda_param = lambda_param
+        self.n_epochs = n_epochs
+        self.w = None
+        self.b = 0.0
+        self.loss_history = []
+
+    def fit(self, X, y):
+        n_features = len(X[0])
+        n_samples = len(X)
+        self.w = [0.0] * n_features
+        self.b = 0.0
+        self.loss_history = []
+
+        for epoch in range(self.n_epochs):
+            indices = list(range(n_samples))
+            random.shuffle(indices)
+
+            for i in indices:
+                margin = y[i] * (dot(self.w, X[i]) + self.b)
+
+                if margin &gt;= 1:
+                    self.w = [
+                        wj - self.lr * self.lambda_param * wj
+                        for wj in self.w
+                    ]
+                else:
+                    self.w = [
+                        wj - self.lr * (self.lambda_param * wj - y[i] * X[i][j])
+                        for j, wj in enumerate(self.w)
+                    ]
+                    self.b -= self.lr * (-y[i])
+
+            if epoch % 100 == 0 or epoch == self.n_epochs - 1:
+                loss = svm_objective(X, y, self.w, self.b, self.lambda_param)
+                self.loss_history.append((epoch, loss))
+
+    def predict(self, X):
+        return [1 if dot(self.w, x) + self.b &gt;= 0 else -1 for x in X]
+
+    def decision_function(self, X):
+        return [dot(self.w, x) + self.b for x in X]
+
+    def margin_width(self):
+        w_norm = vec_norm(self.w)
+        if w_norm == 0:
+            return 0.0
+        return 2.0 / w_norm
+
+    def find_support_vectors(self, X, y, tol=0.1):
+        svs = []
+        for i in range(len(X)):
+            margin = y[i] * (dot(self.w, X[i]) + self.b)
+            if abs(margin - 1.0) &lt; tol:
+                svs.append(i)
+        return svs
+
+
+def accuracy(y_true, y_pred):
+    correct = sum(1 for a, b in zip(y_true, y_pred) if a == b)
+    return correct / len(y_true)
+
+
+def generate_linear_data(n_samples=100, margin=1.0, seed=42):
+    random.seed(seed)
+    X = []
+    y = []
+    for _ in range(n_samples):
+        x1 = random.uniform(-3, 3)
+        x2 = random.uniform(-3, 3)
+        val = x1 + x2
+        if val &gt; margin / 2:
+            X.append([x1, x2])
+            y.append(1)
+        elif val &lt; -margin / 2:
+            X.append([x1, x2])
+            y.append(-1)
+    return X, y
+
+
+def generate_noisy_data(n_samples=200, noise=0.5, seed=42):
+    random.seed(seed)
+    X = []
+    y = []
+    for _ in range(n_samples):
+        x1 = random.uniform(-3, 3)
+        x2 = random.uniform(-3, 3)
+        val = x1 - 0.5 * x2 + random.gauss(0, noise)
+        label = 1 if val &gt; 0 else -1
+        X.append([x1, x2])
+        y.append(label)
+    return X, y
+
+
+def generate_circular_data(n_samples=200, seed=42):
+    random.seed(seed)
+    X = []
+    y = []
+    for _ in range(n_samples):
+        r = random.uniform(0, 3)
+        angle = random.uniform(0, 2 * math.pi)
+        x1 = r * math.cos(angle) + random.gauss(0, 0.1)
+        x2 = r * math.sin(angle) + random.gauss(0, 0.1)
+        label = 1 if r &gt; 1.5 else -1
+        X.append([x1, x2])
+        y.append(label)
+    return X, y
+
+
+def train_test_split(X, y, test_ratio=0.2, seed=42):
+    random.seed(seed)
+    n = len(X)
+    indices = list(range(n))
+    random.shuffle(indices)
+    split = int(n * (1 - test_ratio))
+    train_idx = indices[:split]
+    test_idx = indices[split:]
+    return (
+        [X[i] for i in train_idx],
+        [y[i] for i in train_idx],
+        [X[i] for i in test_idx],
+        [y[i] for i in test_idx],
+    )
+
+
+def compute_kernel_matrix(X, kernel_fn, **kwargs):
+    n = len(X)
+    K = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i, n):
+            val = kernel_fn(X[i], X[j], **kwargs)
+            K[i][j] = val
+            K[j][i] = val
+    return K
+
+
+def demo_hinge_loss():
+    print(&quot;=&quot; * 65)
+    print(&quot;HINGE LOSS: THE SVM LOSS FUNCTION&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    margins = [-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 3.0]
+    print(f&quot;  {&#x27;y * f(x)&#x27;:&gt;10s}  {&#x27;Hinge loss&#x27;:&gt;12s}  {&#x27;Logistic loss&#x27;:&gt;14s}  {&#x27;Visual&#x27;:&gt;20s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 12}  {&#x27;-&#x27; * 14}  {&#x27;-&#x27; * 20}&quot;)
+
+    for m in margins:
+        h_loss = max(0.0, 1.0 - m)
+        l_loss = math.log(1 + math.exp(-m))
+        bar_len = int(h_loss * 5)
+        bar = &quot;#&quot; * bar_len
+        print(f&quot;  {m:&gt;10.1f}  {h_loss:&gt;12.3f}  {l_loss:&gt;14.3f}  {bar}&quot;)
+
+    print()
+    print(&quot;  Hinge loss is exactly zero when y*f(x) &gt;= 1 (outside margin).&quot;)
+    print(&quot;  Logistic loss is never exactly zero. Always uses all data points.&quot;)
+    print()
+
+
+def demo_linear_svm():
+    print(&quot;=&quot; * 65)
+    print(&quot;LINEAR SVM: MAXIMUM MARGIN CLASSIFIER&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_linear_data(200, margin=1.0, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    print(f&quot;  Dataset: {len(X)} samples, linearly separable&quot;)
+    print(f&quot;  Train: {len(X_train)}  Test: {len(X_test)}&quot;)
+    print()
+
+    svm = LinearSVM(lr=0.001, lambda_param=0.01, n_epochs=500)
+    svm.fit(X_train, y_train)
+
+    train_pred = svm.predict(X_train)
+    test_pred = svm.predict(X_test)
+    train_acc = accuracy(y_train, train_pred)
+    test_acc = accuracy(y_test, test_pred)
+
+    print(f&quot;  Weights: [{svm.w[0]:.4f}, {svm.w[1]:.4f}]&quot;)
+    print(f&quot;  Bias: {svm.b:.4f}&quot;)
+    print(f&quot;  Margin width: {svm.margin_width():.4f}&quot;)
+    print(f&quot;  Train accuracy: {train_acc:.4f}&quot;)
+    print(f&quot;  Test accuracy: {test_acc:.4f}&quot;)
+
+    svs = svm.find_support_vectors(X_train, y_train, tol=0.3)
+    print(f&quot;  Support vectors: {len(svs)} / {len(X_train)} training points&quot;)
+    print()
+
+    print(&quot;  Training loss progression:&quot;)
+    print(f&quot;  {&#x27;Epoch&#x27;:&gt;8s}  {&#x27;Loss&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 10}&quot;)
+    for epoch, loss in svm.loss_history:
+        print(f&quot;  {epoch:&gt;8d}  {loss:&gt;10.4f}&quot;)
+    print()
+
+
+def demo_c_parameter():
+    print(&quot;=&quot; * 65)
+    print(&quot;C PARAMETER: REGULARIZATION TRADE-OFF&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_noisy_data(300, noise=0.8, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    print(f&quot;  Dataset: {len(X)} samples with noise (not perfectly separable)&quot;)
+    print(f&quot;  Train: {len(X_train)}  Test: {len(X_test)}&quot;)
+    print()
+
+    c_values = [0.001, 0.01, 0.1, 1.0, 10.0, 100.0]
+    print(f&quot;  {&#x27;C&#x27;:&gt;8s}  {&#x27;lambda&#x27;:&gt;8s}  {&#x27;Train Acc&#x27;:&gt;10s}  {&#x27;Test Acc&#x27;:&gt;10s}  {&#x27;Margin&#x27;:&gt;8s}  {&#x27;SVs&#x27;:&gt;6s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 6}&quot;)
+
+    for c in c_values:
+        lam = 1.0 / (c * len(X_train))
+        svm = LinearSVM(lr=0.001, lambda_param=lam, n_epochs=500)
+        svm.fit(X_train, y_train)
+
+        train_acc = accuracy(y_train, svm.predict(X_train))
+        test_acc = accuracy(y_test, svm.predict(X_test))
+        margin = svm.margin_width()
+        n_sv = len(svm.find_support_vectors(X_train, y_train, tol=0.3))
+
+        print(f&quot;  {c:&gt;8.3f}  {lam:&gt;8.5f}  {train_acc:&gt;10.4f}  {test_acc:&gt;10.4f}  &quot;
+              f&quot;{margin:&gt;8.4f}  {n_sv:&gt;6d}&quot;)
+
+    print()
+    print(&quot;  Small C (large lambda): wide margin, more errors, better generalization.&quot;)
+    print(&quot;  Large C (small lambda): narrow margin, fewer errors, risk of overfitting.&quot;)
+    print()
+
+
+def demo_kernel_functions():
+    print(&quot;=&quot; * 65)
+    print(&quot;KERNEL FUNCTIONS: SIMILARITY IN DIFFERENT SPACES&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    x = [1.0, 0.0]
+    points = [
+        (&quot;same direction&quot;, [2.0, 0.0]),
+        (&quot;perpendicular&quot;, [0.0, 1.0]),
+        (&quot;close&quot;, [1.1, 0.1]),
+        (&quot;far same dir&quot;, [5.0, 0.0]),
+        (&quot;opposite&quot;, [-1.0, 0.0]),
+    ]
+
+    print(f&quot;  Reference point: {x}&quot;)
+    print()
+    print(f&quot;  {&#x27;Point&#x27;:&lt;20s}  {&#x27;Linear&#x27;:&gt;8s}  {&#x27;Poly(d=2)&#x27;:&gt;10s}  {&#x27;Poly(d=3)&#x27;:&gt;10s}  {&#x27;RBF(g=0.5)&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 20}  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}&quot;)
+
+    for name, z in points:
+        k_lin = linear_kernel(x, z)
+        k_p2 = polynomial_kernel(x, z, degree=2)
+        k_p3 = polynomial_kernel(x, z, degree=3)
+        k_rbf = rbf_kernel(x, z, gamma=0.5)
+        print(f&quot;  {name:&lt;20s}  {k_lin:&gt;8.3f}  {k_p2:&gt;10.3f}  {k_p3:&gt;10.3f}  {k_rbf:&gt;10.4f}&quot;)
+
+    print()
+    print(&quot;  Linear kernel: raw dot product. Measures projection.&quot;)
+    print(&quot;  Polynomial kernel: captures feature interactions up to degree d.&quot;)
+    print(&quot;  RBF kernel: locality-based. High for nearby points, near zero for distant.&quot;)
+    print()
+
+
+def demo_kernel_matrix():
+    print(&quot;=&quot; * 65)
+    print(&quot;KERNEL MATRIX: RBF ON CIRCULAR DATA&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_circular_data(20, seed=42)
+
+    K_linear = compute_kernel_matrix(X, linear_kernel)
+    K_rbf = compute_kernel_matrix(X, rbf_kernel, gamma=1.0)
+
+    print(f&quot;  Generated {len(X)} points with circular decision boundary&quot;)
+    print()
+
+    pos_pos_lin = []
+    pos_neg_lin = []
+    neg_neg_lin = []
+    pos_pos_rbf = []
+    pos_neg_rbf = []
+    neg_neg_rbf = []
+
+    for i in range(len(X)):
+        for j in range(i + 1, len(X)):
+            if y[i] == 1 and y[j] == 1:
+                pos_pos_lin.append(K_linear[i][j])
+                pos_pos_rbf.append(K_rbf[i][j])
+            elif y[i] == -1 and y[j] == -1:
+                neg_neg_lin.append(K_linear[i][j])
+                neg_neg_rbf.append(K_rbf[i][j])
+            else:
+                pos_neg_lin.append(K_linear[i][j])
+                pos_neg_rbf.append(K_rbf[i][j])
+
+    def safe_mean(lst):
+        return sum(lst) / len(lst) if lst else 0.0
+
+    print(f&quot;  Average kernel values between classes:&quot;)
+    print(f&quot;  {&#x27;Pair&#x27;:&lt;15s}  {&#x27;Linear&#x27;:&gt;10s}  {&#x27;RBF(g=1)&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 15}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}&quot;)
+    print(f&quot;  {&#x27;Same (+/+)&#x27;:&lt;15s}  {safe_mean(pos_pos_lin):&gt;10.4f}  {safe_mean(pos_pos_rbf):&gt;10.4f}&quot;)
+    print(f&quot;  {&#x27;Same (-/-)&#x27;:&lt;15s}  {safe_mean(neg_neg_lin):&gt;10.4f}  {safe_mean(neg_neg_rbf):&gt;10.4f}&quot;)
+    print(f&quot;  {&#x27;Different&#x27;:&lt;15s}  {safe_mean(pos_neg_lin):&gt;10.4f}  {safe_mean(pos_neg_rbf):&gt;10.4f}&quot;)
+    print()
+    print(&quot;  Linear kernel: cannot separate circular classes well.&quot;)
+    print(&quot;  RBF kernel: creates separation by measuring local similarity.&quot;)
+    print()
+
+
+def demo_linear_vs_nonlinear():
+    print(&quot;=&quot; * 65)
+    print(&quot;LINEAR SVM vs NONLINEAR BOUNDARY&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_circular_data(200, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    svm = LinearSVM(lr=0.001, lambda_param=0.01, n_epochs=500)
+    svm.fit(X_train, y_train)
+
+    train_acc = accuracy(y_train, svm.predict(X_train))
+    test_acc = accuracy(y_test, svm.predict(X_test))
+
+    print(f&quot;  Circular data (not linearly separable)&quot;)
+    print(f&quot;  Linear SVM: train acc = {train_acc:.4f}, test acc = {test_acc:.4f}&quot;)
+    print()
+
+    X_train_aug = [
+        [x[0], x[1], x[0] ** 2, x[1] ** 2, x[0] * x[1]]
+        for x in X_train
+    ]
+    X_test_aug = [
+        [x[0], x[1], x[0] ** 2, x[1] ** 2, x[0] * x[1]]
+        for x in X_test
+    ]
+
+    svm_aug = LinearSVM(lr=0.0005, lambda_param=0.01, n_epochs=1000)
+    svm_aug.fit(X_train_aug, y_train)
+
+    train_acc_aug = accuracy(y_train, svm_aug.predict(X_train_aug))
+    test_acc_aug = accuracy(y_test, svm_aug.predict(X_test_aug))
+
+    print(f&quot;  After polynomial feature mapping (x1, x2) -&gt; (x1, x2, x1^2, x2^2, x1*x2):&quot;)
+    print(f&quot;  Linear SVM on augmented features: train acc = {train_acc_aug:.4f}, &quot;
+          f&quot;test acc = {test_acc_aug:.4f}&quot;)
+    print()
+    print(&quot;  The kernel trick does this feature mapping implicitly.&quot;)
+    print(&quot;  You compute K(x, z) instead of explicitly constructing the features.&quot;)
+    print()
+
+
+def demo_support_vectors():
+    print(&quot;=&quot; * 65)
+    print(&quot;SUPPORT VECTORS: THE CRITICAL FEW&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_linear_data(200, margin=1.5, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    svm = LinearSVM(lr=0.001, lambda_param=0.01, n_epochs=1000)
+    svm.fit(X_train, y_train)
+
+    margins = []
+    for i in range(len(X_train)):
+        m = y_train[i] * (dot(svm.w, X_train[i]) + svm.b)
+        margins.append((i, m))
+
+    margins.sort(key=lambda x: x[1])
+
+    print(f&quot;  Trained on {len(X_train)} points&quot;)
+    print(f&quot;  Weights: [{svm.w[0]:.4f}, {svm.w[1]:.4f}], bias: {svm.b:.4f}&quot;)
+    print()
+    print(&quot;  Points sorted by margin (y * f(x)):&quot;)
+    print(f&quot;  {&#x27;Index&#x27;:&gt;6s}  {&#x27;y&#x27;:&gt;4s}  {&#x27;Margin&#x27;:&gt;8s}  {&#x27;Role&#x27;:&lt;20s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 6}  {&#x27;-&#x27; * 4}  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 20}&quot;)
+
+    for i, (idx, m) in enumerate(margins[:8]):
+        if m &lt; 0:
+            role = &quot;MISCLASSIFIED&quot;
+        elif m &lt; 1.0:
+            role = &quot;inside margin&quot;
+        elif m &lt; 1.2:
+            role = &quot;SUPPORT VECTOR&quot;
+        else:
+            role = &quot;safely classified&quot;
+        print(f&quot;  {idx:&gt;6d}  {y_train[idx]:&gt;4d}  {m:&gt;8.4f}  {role:&lt;20s}&quot;)
+
+    print(f&quot;  ...&quot;)
+    for i, (idx, m) in enumerate(margins[-3:]):
+        role = &quot;safely classified&quot;
+        print(f&quot;  {idx:&gt;6d}  {y_train[idx]:&gt;4d}  {m:&gt;8.4f}  {role:&lt;20s}&quot;)
+
+    n_sv = sum(1 for _, m in margins if 0.7 &lt; m &lt; 1.3)
+    n_safe = sum(1 for _, m in margins if m &gt;= 1.3)
+    n_inside = sum(1 for _, m in margins if 0 &lt; m &lt; 0.7)
+
+    print()
+    print(f&quot;  Support vectors (margin ~ 1.0): {n_sv}&quot;)
+    print(f&quot;  Safely classified (margin &gt;&gt; 1): {n_safe}&quot;)
+    print(f&quot;  Inside margin (0 &lt; margin &lt; 1): {n_inside}&quot;)
+    print(f&quot;  Only {n_sv} out of {len(X_train)} points define the boundary.&quot;)
+    print()
+
+
+def demo_svm_vs_logistic():
+    print(&quot;=&quot; * 65)
+    print(&quot;SVM vs LOGISTIC REGRESSION: LOSS COMPARISON&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_noisy_data(200, noise=0.3, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    svm = LinearSVM(lr=0.001, lambda_param=0.01, n_epochs=500)
+    svm.fit(X_train, y_train)
+    svm_test_acc = accuracy(y_test, svm.predict(X_test))
+
+    w_lr = [0.0, 0.0]
+    b_lr = 0.0
+    lr_rate = 0.01
+    for epoch in range(500):
+        for i in range(len(X_train)):
+            z = dot(w_lr, X_train[i]) + b_lr
+            z = max(-500, min(500, z))
+            p = 1.0 / (1.0 + math.exp(-z))
+            y_01 = (y_train[i] + 1) / 2
+            error = p - y_01
+            for j in range(len(w_lr)):
+                w_lr[j] -= lr_rate * error * X_train[i][j]
+            b_lr -= lr_rate * error
+
+    lr_pred = [1 if dot(w_lr, x) + b_lr &gt;= 0 else -1 for x in X_test]
+    lr_test_acc = accuracy(y_test, lr_pred)
+
+    svm_svs = len(svm.find_support_vectors(X_train, y_train, tol=0.5))
+
+    print(f&quot;  SVM test accuracy:              {svm_test_acc:.4f}&quot;)
+    print(f&quot;  Logistic regression test acc:   {lr_test_acc:.4f}&quot;)
+    print()
+    print(f&quot;  SVM support vectors:            {svm_svs} / {len(X_train)}&quot;)
+    print(f&quot;  Logistic regression:            ALL {len(X_train)} points used&quot;)
+    print()
+    print(&quot;  SVM: sparse model, only support vectors matter at prediction time.&quot;)
+    print(&quot;  Logistic: dense model, all training points contribute.&quot;)
+    print()
+
+
+def demo_margin_effect():
+    print(&quot;=&quot; * 65)
+    print(&quot;MARGIN WIDTH AND GENERALIZATION&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    margins = [0.5, 1.0, 2.0, 3.0]
+    print(f&quot;  {&#x27;Data margin&#x27;:&gt;12s}  {&#x27;SVM margin&#x27;:&gt;12s}  {&#x27;Train Acc&#x27;:&gt;10s}  {&#x27;Test Acc&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 12}  {&#x27;-&#x27; * 12}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}&quot;)
+
+    for data_margin in margins:
+        X, y = generate_linear_data(200, margin=data_margin, seed=42)
+        X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+        svm = LinearSVM(lr=0.001, lambda_param=0.01, n_epochs=500)
+        svm.fit(X_train, y_train)
+
+        train_acc = accuracy(y_train, svm.predict(X_train))
+        test_acc = accuracy(y_test, svm.predict(X_test))
+
+        print(f&quot;  {data_margin:&gt;12.1f}  {svm.margin_width():&gt;12.4f}  &quot;
+              f&quot;{train_acc:&gt;10.4f}  {test_acc:&gt;10.4f}&quot;)
+
+    print()
+    print(&quot;  Wider data separation = wider learned margin = better generalization.&quot;)
+    print()
+
+
+def print_summary():
+    print()
+    print(&quot;=&quot; * 65)
+    print(&quot;SUMMARY&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+    print(&quot;  1. SVMs find the maximum margin hyperplane between classes.&quot;)
+    print(&quot;  2. Only support vectors determine the boundary.&quot;)
+    print(&quot;  3. Hinge loss produces sparse models (zero loss outside margin).&quot;)
+    print(&quot;  4. The C parameter trades off margin width vs classification errors.&quot;)
+    print(&quot;  5. The kernel trick enables nonlinear boundaries via dot products.&quot;)
+    print(&quot;  6. RBF kernel maps to infinite dimensions using local similarity.&quot;)
+    print(&quot;  7. Linear SVMs train in O(n*d) per epoch using gradient descent.&quot;)
+    print(&quot;  8. SVMs still win on small datasets and high-dimensional sparse data.&quot;)
+    print()
+
+
+if __name__ == &quot;__main__&quot;:
+    demo_hinge_loss()
+    demo_linear_svm()
+    demo_c_parameter()
+    demo_kernel_functions()
+    demo_kernel_matrix()
+    demo_linear_vs_nonlinear()
+    demo_support_vectors()
+    demo_svm_vs_logistic()
+    demo_margin_effect()
+    print_summary()
+</code></pre></details><details><summary>Автор и лицензия MIT</summary><pre>MIT License
+
+Copyright (c) 2026 Rohit Ghumare
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details></main></html>

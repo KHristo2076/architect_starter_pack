@@ -1,0 +1,480 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="theme-color" content="#f8f8fb"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bias-Variance Tradeoff · ML Fundamentals</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ai-ml/reader.css"><script src="/theme.js"></script><main class="source-reader"><nav><a href="/#ai-course/ai-data-ml">Вернуться к курсу</a><a href="/ai-ml/index.html">Оглавление Phase 2</a><button class="btn secondary" id="theme-toggle" type="button" aria-pressed="false">Тёмная тема</button></nav><article lang="en"><h1 id="bias-variance-tradeoff">Bias-Variance Tradeoff</h1><blockquote><p>Every model error comes from one of three sources: bias, variance, or noise. You can only control the first two.</p></blockquote><p><strong>Type:</strong> Learn <strong>Language:</strong> Python <strong>Prerequisites:</strong> Phase 2, Lessons 01-09 (ML basics, regression, classification, evaluation) <strong>Time:</strong> ~75 minutes</p><h2 id="learning-objectives">Learning Objectives</h2><ul><li>Derive the bias-variance decomposition of expected prediction error and explain the role of irreducible noise</li><li>Diagnose whether a model suffers from high bias or high variance using training and test error patterns</li><li>Explain how regularization techniques (L1, L2, dropout, early stopping) trade bias for variance</li><li>Implement experiments that visualize the bias-variance tradeoff across models of increasing complexity</li></ul><h2 id="the-problem">The Problem</h2><p>You trained a model. It has some error on test data. Where does that error come from?</p><p>If your model is too simple (linear regression on a curved dataset), it will consistently miss the true pattern. That is bias. If your model is too complex (degree-20 polynomial on 15 data points), it will fit the training data perfectly but give wildly different predictions on new data. That is variance.</p><p>You cannot minimize both at the same time for a fixed model capacity. Push bias down and variance goes up. Push variance down and bias goes up. Understanding this tradeoff is the single most useful diagnostic skill in machine learning. It tells you whether to make your model more complex or less complex, whether to get more data or engineer better features, whether to regularize more or less.</p><h2 id="the-concept">The Concept</h2><h3 id="bias-systematic-error">Bias: Systematic Error</h3><p>Bias measures how far off your model's average prediction is from the true value. If you trained the same model on many different training sets drawn from the same distribution and averaged the predictions, bias is the gap between that average and the truth.</p><p>High bias means the model is too rigid to capture the real pattern. A straight line fit to a parabola will always miss the curve, no matter how much data you give it. This is underfitting.</p><pre><code>High bias (underfitting):
+  Model always predicts roughly the same wrong thing.
+  Training error: HIGH
+  Test error: HIGH
+  Gap between them: SMALL</code></pre><h3 id="variance-sensitivity-to-training-data">Variance: Sensitivity to Training Data</h3><p>Variance measures how much your predictions change when you train on different subsets of data. If small changes in the training set cause large changes in the model, variance is high.</p><p>High variance means the model is fitting noise in the training data, not the underlying signal. A degree-20 polynomial will thread through every training point but oscillate wildly between them. This is overfitting.</p><pre><code>High variance (overfitting):
+  Model fits training data perfectly but fails on new data.
+  Training error: LOW
+  Test error: HIGH
+  Gap between them: LARGE</code></pre><h3 id="the-decomposition">The Decomposition</h3><p>For any point $x$, the expected prediction error under squared loss decomposes exactly:</p><pre class="math"><code>\begin{aligned}
+&amp; \text{Expected Error} = \text{Bias}^2 + \text{Variance} + \text{Irreducible Noise} \\[6pt]
+&amp; \text{where:} \\
+&amp; \quad \text{Bias}^2 = (\mathbb{E}[\hat{f}(x)] - f(x))^2 \\
+&amp; \quad \text{Variance} = \mathbb{E}[(\hat{f}(x) - \mathbb{E}[\hat{f}(x)])^2] \\
+&amp; \quad \text{Noise} = \mathbb{E}[(y - f(x))^2] \quad (\sigma^2)
+\end{aligned}</code></pre><ul><li>$f(x)$ is the true function</li><li>$\hat{f}(x)$ is your model's prediction</li><li>$\mathbb{E}[\ldots]$ is the expectation over different training sets</li><li>$y$ is the observed label (true function plus noise)</li></ul><p>The noise term is irreducible. No model can do better than $\sigma^2$ on noisy data. Your job is to find the right balance between $\text{bias}^2$ and variance.</p><h3 id="model-complexity-vs-error">Model Complexity vs Error</h3><pre class="mermaid"><code>graph LR
+    A[Simple Model] --&gt;|increase complexity| B[Sweet Spot]
+    B --&gt;|increase complexity| C[Complex Model]
+
+    style A fill:#f9f,stroke:#333
+    style B fill:#9f9,stroke:#333
+    style C fill:#f99,stroke:#333</code></pre><p>The classic U-shaped curve:</p><table><thead><tr class="header"><th>Complexity</th><th>Bias</th><th>Variance</th><th>Total Error</th></tr></thead><tbody><tr class="odd"><td>Too low</td><td>HIGH</td><td>LOW</td><td>HIGH (underfitting)</td></tr><tr class="even"><td>Just right</td><td>MODERATE</td><td>MODERATE</td><td>LOWEST</td></tr><tr class="odd"><td>Too high</td><td>LOW</td><td>HIGH</td><td>HIGH (overfitting)</td></tr></tbody></table><h3 id="regularization-as-bias-variance-control">Regularization as Bias-Variance Control</h3><p>Regularization deliberately increases bias to reduce variance. It constrains the model so it cannot chase noise.</p><ul><li><strong>L2 (Ridge):</strong> Shrinks all weights toward zero. Keeps all features but reduces their influence.</li><li><strong>L1 (Lasso):</strong> Pushes some weights exactly to zero. Performs feature selection.</li><li><strong>Dropout:</strong> Randomly disables neurons during training. Forces redundant representations.</li><li><strong>Early stopping:</strong> Stops training before the model fully fits the training data.</li></ul><p>The regularization strength (lambda, dropout rate, number of epochs) directly controls where you sit on the bias-variance curve. More regularization means more bias, less variance.</p><h3 id="double-descent-the-modern-perspective">Double Descent: The Modern Perspective</h3><p>Classical theory says: after the sweet spot, more complexity always hurts. But research since 2019 has shown something unexpected. If you keep increasing model capacity far past the interpolation threshold (where the model has enough parameters to perfectly fit training data), test error can decrease again.</p><pre class="mermaid"><code>graph LR
+    A[Underfit Zone] --&gt; B[Classical Sweet Spot]
+    B --&gt; C[Interpolation Threshold]
+    C --&gt; D[Double Descent - Error Drops Again]
+
+    style A fill:#fdd,stroke:#333
+    style B fill:#dfd,stroke:#333
+    style C fill:#fdd,stroke:#333
+    style D fill:#dfd,stroke:#333</code></pre><p>This "double descent" phenomenon explains why massively overparameterized neural networks (with far more parameters than training examples) still generalize well. The classical bias-variance tradeoff is not wrong, but it is incomplete for the modern regime.</p><p>Key observations about double descent:</p><ul><li>It happens in linear models, decision trees, and neural networks</li><li>More data can actually hurt in the interpolation region (sample-wise double descent)</li><li>More training epochs can cause it too (epoch-wise double descent)</li><li>Regularization smooths out the peak but does not eliminate it</li></ul><p>Why does this happen? At the interpolation threshold, the model has just enough capacity to fit all training points. It is forced into a very specific solution that threads through every point, and small perturbations in the data cause large changes in the fit. This is where variance peaks. Past the threshold, the model has many possible solutions that fit the data perfectly. The learning algorithm (e.g., gradient descent with implicit regularization) tends to pick the simplest one among them. This implicit bias toward simple solutions is why overparameterized models generalize.</p><table><thead><tr class="header"><th>Regime</th><th>Parameters vs Samples</th><th>Behavior</th></tr></thead><tbody><tr class="odd"><td>Underparameterized</td><td>$p \ll n$</td><td>Classical tradeoff applies</td></tr><tr class="even"><td>Interpolation threshold</td><td>$p \sim n$</td><td>Variance peaks, test error spikes</td></tr><tr class="odd"><td>Overparameterized</td><td>$p \gg n$</td><td>Implicit regularization kicks in, test error drops</td></tr></tbody></table><p>For practical purposes: if you are using neural networks or large tree ensembles, do not stop at the interpolation threshold. Either stay well below it (with explicit regularization) or go well past it. The worst place to be is right at the threshold.</p><h3 id="diagnosing-your-model">Diagnosing Your Model</h3><pre class="mermaid"><code>flowchart TD
+    A[Compare train error vs test error] --&gt; B{Large gap?}
+    B --&gt;|Yes| C[High variance - overfitting]
+    B --&gt;|No| D{Both errors high?}
+    D --&gt;|Yes| E[High bias - underfitting]
+    D --&gt;|No| F[Good fit]
+
+    C --&gt; G[More data / Regularize / Simpler model]
+    E --&gt; H[More features / Complex model / Less regularization]
+    F --&gt; I[Deploy]</code></pre><table><thead><tr class="header"><th>Symptom</th><th>Diagnosis</th><th>Fix</th></tr></thead><tbody><tr class="odd"><td>High train error, high test error</td><td>Bias</td><td>More features, complex model, less regularization</td></tr><tr class="even"><td>Low train error, high test error</td><td>Variance</td><td>More data, regularization, simpler model, dropout</td></tr><tr class="odd"><td>Low train error, low test error</td><td>Good fit</td><td>Ship it</td></tr><tr class="even"><td>Train error decreasing, test error increasing</td><td>Overfitting in progress</td><td>Early stopping</td></tr></tbody></table><h3 id="practical-strategies">Practical Strategies</h3><p><strong>When bias is the problem:</strong></p><ul><li>Add polynomial or interaction features</li><li>Use a more flexible model (tree ensemble instead of linear)</li><li>Reduce regularization strength</li><li>Train longer (if not yet converged)</li></ul><p><strong>When variance is the problem:</strong></p><ul><li>Get more training data</li><li>Use bagging (random forests)</li><li>Increase regularization (higher lambda, more dropout)</li><li>Feature selection (remove noisy features)</li><li>Use cross-validation to detect it early</li></ul><h3 id="ensemble-methods-and-variance-reduction">Ensemble Methods and Variance Reduction</h3><p>Ensemble methods are the most practical tool for fighting variance.</p><p><strong>Bagging (Bootstrap Aggregating)</strong> trains multiple models on different bootstrap samples of the training data, then averages their predictions. Each individual model has high variance, but the average has much lower variance. Random forests are bagging applied to decision trees.</p><p>Why it works mathematically: if you average $N$ independent predictions, each with variance $\sigma^2$, the variance of the average is $\sigma^2 / N$. The models are not truly independent (they all see similar data), so the reduction is less than $1/N$, but it is still substantial.</p><p><strong>Boosting</strong> reduces bias by building models sequentially, where each new model focuses on the errors of the ensemble so far. Gradient boosting and AdaBoost are the main examples. Boosting can overfit if you add too many models, so you need early stopping or regularization.</p><table><thead><tr class="header"><th>Method</th><th>Primary Effect</th><th>Bias Change</th><th>Variance Change</th></tr></thead><tbody><tr class="odd"><td>Bagging</td><td>Reduces variance</td><td>No change</td><td>Decreases</td></tr><tr class="even"><td>Boosting</td><td>Reduces bias</td><td>Decreases</td><td>Can increase</td></tr><tr class="odd"><td>Stacking</td><td>Reduces both</td><td>Depends on meta-learner</td><td>Depends on base models</td></tr><tr class="even"><td>Dropout</td><td>Implicit bagging</td><td>Slight increase</td><td>Decreases</td></tr></tbody></table><p><strong>Practical rule:</strong> if your base model has high variance (deep trees, high-degree polynomials), use bagging. If your base model has high bias (shallow stumps, simple linear models), use boosting.</p><h3 id="learning-curves">Learning Curves</h3><p>Learning curves plot training and validation error as a function of training set size. They are the most practical diagnostic tool you have. Unlike a single train/test comparison, learning curves show you the trajectory of your model and tell you whether more data will help.</p><pre class="mermaid"><code>flowchart TD
+    subgraph HB[&quot;High Bias Learning Curve&quot;]
+        direction LR
+        HB1[&quot;Small N: both errors high&quot;]
+        HB2[&quot;Large N: both errors converge to HIGH error&quot;]
+        HB1 --&gt; HB2
+    end
+
+    subgraph HV[&quot;High Variance Learning Curve&quot;]
+        direction LR
+        HV1[&quot;Small N: train low, test high (big gap)&quot;]
+        HV2[&quot;Large N: gap shrinks but slowly&quot;]
+        HV1 --&gt; HV2
+    end
+
+    subgraph GF[&quot;Good Fit Learning Curve&quot;]
+        direction LR
+        GF1[&quot;Small N: some gap&quot;]
+        GF2[&quot;Large N: both converge to LOW error&quot;]
+        GF1 --&gt; GF2
+    end</code></pre><p>How to read them:</p><table><thead><tr class="header"><th>Scenario</th><th>Training Error</th><th>Validation Error</th><th>Gap</th><th>What It Means</th><th>What to Do</th></tr></thead><tbody><tr class="odd"><td>High bias</td><td>High</td><td>High</td><td>Small</td><td>Model cannot capture the pattern</td><td>More features, complex model, less regularization</td></tr><tr class="even"><td>High variance</td><td>Low</td><td>High</td><td>Large</td><td>Model memorizes training data</td><td>More data, regularization, simpler model</td></tr><tr class="odd"><td>Good fit</td><td>Moderate</td><td>Moderate</td><td>Small</td><td>Model generalizes well</td><td>Ship it</td></tr><tr class="even"><td>High variance, improving</td><td>Low</td><td>Decreasing with more data</td><td>Shrinking</td><td>Variance problem that data can fix</td><td>Collect more data</td></tr><tr class="odd"><td>High bias, flat</td><td>High</td><td>High and flat</td><td>Small and flat</td><td>More data will NOT help</td><td>Change model architecture</td></tr></tbody></table><p>The critical insight: if both curves have plateaued and the gap is small but both errors are high, more data is useless. You need a better model. If the gap is large and still shrinking, more data will help.</p><h3 id="how-to-generate-learning-curves">How to Generate Learning Curves</h3><p>There are two approaches:</p><p><strong>Approach 1: Vary training set size, fixed model.</strong> Hold the model and hyperparameters constant. Train on increasingly large subsets of the training data. Measure training error and validation error at each size. This is the standard learning curve.</p><p><strong>Approach 2: Vary model complexity, fixed data.</strong> Hold the data constant. Sweep a complexity parameter (polynomial degree, tree depth, number of layers). Measure training error and validation error at each complexity. This is a validation curve and shows the bias-variance tradeoff directly.</p><p>Both approaches complement each other. The first tells you if more data will help. The second tells you if a different model will help. Run both before making decisions about your next step.</p><pre class="mermaid"><code>flowchart TD
+    A[Model underperforming] --&gt; B[Generate learning curve]
+    B --&gt; C{Gap between train and val?}
+    C --&gt;|Large gap, val still decreasing| D[More data will help]
+    C --&gt;|Small gap, both high| E[More data will NOT help]
+    C --&gt;|Large gap, val flat| F[Regularize or simplify]
+    E --&gt; G[Generate validation curve]
+    G --&gt; H[Try more complex model]</code></pre><pre class="figure"><code>bias-variance</code></pre><h2 id="build-it">Build It</h2><p>The code in <code>code/bias_variance.py</code> runs the full bias-variance decomposition experiment. Here is the approach, step by step.</p><h3 id="step-1-generate-synthetic-data-from-a-known-function">Step 1: Generate Synthetic Data from a Known Function</h3><p>We use <code>f(x) = sin(1.5x) + 0.5x</code> with Gaussian noise. Knowing the true function lets us compute exact bias and variance.</p><pre class="python"><code>def true_function(x):
+    return np.sin(1.5 * x) + 0.5 * x
+
+def generate_data(n_samples=30, noise_std=0.5, x_range=(-3, 3), seed=None):
+    rng = np.random.RandomState(seed)
+    x = rng.uniform(x_range[0], x_range[1], n_samples)
+    y = true_function(x) + rng.normal(0, noise_std, n_samples)
+    return x, y</code></pre><h3 id="step-2-bootstrap-sampling-and-polynomial-fitting">Step 2: Bootstrap Sampling and Polynomial Fitting</h3><p>For each polynomial degree, we draw many bootstrap training sets, fit the polynomial, and record predictions on a fixed test grid. This gives us a distribution of predictions at each test point.</p><pre class="python"><code>def fit_polynomial(x_train, y_train, degree, lam=0.0):
+    X = np.column_stack([x_train ** d for d in range(degree + 1)])
+    if lam &gt; 0:
+        penalty = lam * np.eye(X.shape[1])
+        penalty[0, 0] = 0
+        w = np.linalg.solve(X.T @ X + penalty, X.T @ y_train)
+    else:
+        w = np.linalg.lstsq(X, y_train, rcond=None)[0]
+    return w</code></pre><p>We fit on 200 different bootstrap samples. Each bootstrap sample is drawn from the same underlying distribution but contains different points.</p><h3 id="step-3-computing-bias2-variance-decomposition">Step 3: Computing Bias^2, Variance Decomposition</h3><p>With 200 sets of predictions at each test point, we can compute the decomposition directly from the definition:</p><pre class="python"><code>mean_pred = predictions.mean(axis=0)
+bias_sq = np.mean((mean_pred - y_true) ** 2)
+variance = np.mean(predictions.var(axis=0))
+total_error = np.mean(np.mean((predictions - y_true) ** 2, axis=1))</code></pre><ul><li><code>mean_pred</code> is $\mathbb{E}[\hat{f}(x)]$ estimated from bootstrap samples</li><li><code>bias_sq</code> is the squared gap between average prediction and truth</li><li><code>variance</code> is the average spread of predictions across bootstrap samples</li><li><code>total_error</code> should approximately equal $\text{bias}^2 + \text{variance} + \text{noise}$</li></ul><h3 id="step-4-learning-curves">Step 4: Learning Curves</h3><p>Learning curves sweep training set size while holding model complexity fixed. They show whether your model is data-limited or capacity-limited.</p><pre class="python"><code>def demo_learning_curves():
+    sizes = [10, 15, 20, 30, 50, 75, 100, 150, 200, 300]
+    degree = 5
+
+    for n in sizes:
+        train_errors = []
+        test_errors = []
+        for seed in range(50):
+            x_train, y_train = generate_data(n_samples=n, seed=seed * 100)
+            w = fit_polynomial(x_train, y_train, degree)
+            train_pred = predict_polynomial(x_train, w)
+            train_mse = np.mean((train_pred - y_train) ** 2)
+            test_pred = predict_polynomial(x_test, w)
+            test_mse = np.mean((test_pred - y_test) ** 2)
+            train_errors.append(train_mse)
+            test_errors.append(test_mse)
+        # Average over runs gives the learning curve point</code></pre><p>For a high-variance model (degree 5 with small data), you see:</p><ul><li>Training error starts low and increases as more data makes memorization harder</li><li>Test error starts high and decreases as the model gets more signal</li><li>The gap shrinks with more data</li></ul><p>For a high-bias model (degree 1), both errors converge quickly to the same high value and more data does not help.</p><h3 id="step-5-regularization-sweep">Step 5: Regularization Sweep</h3><p>The code also includes <code>demo_regularization_sweep()</code>, which fixes a high-degree polynomial (degree 15) and sweeps Ridge regularization strength from 0.001 to 100. This shows the bias-variance tradeoff from a different angle: instead of varying model complexity, we vary the constraint strength.</p><pre class="python"><code>def demo_regularization_sweep():
+    alphas = [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0, 50.0, 100.0]
+    for alpha in alphas:
+        results = bias_variance_decomposition([15], lam=alpha)
+        r = results[15]
+        print(f&quot;alpha={alpha:.3f}  bias={r[&#39;bias_sq&#39;]:.4f}  var={r[&#39;variance&#39;]:.4f}&quot;)</code></pre><p>At low alpha, the degree-15 polynomial is nearly unconstrained. Variance dominates because the model chases noise in each bootstrap sample. At high alpha, the penalty is so strong that the model effectively becomes a near-constant function. Bias dominates. The optimal alpha sits between these extremes.</p><p>This is the same U-curve from varying polynomial degree, but controlled by a continuous knob instead of a discrete one. In practice, regularization is the preferred way to control the tradeoff because it allows fine-grained control without changing the feature set.</p><h2 id="use-it">Use It</h2><p>sklearn provides <code>learning_curve</code> and <code>validation_curve</code> to automate these diagnostics without writing bootstrap loops.</p><h3 id="validation-curve-sweep-model-complexity">Validation Curve: Sweep Model Complexity</h3><pre class="python"><code>from sklearn.model_selection import validation_curve
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.linear_model import Ridge
+
+degrees = list(range(1, 16))
+train_scores_all = []
+val_scores_all = []
+
+for d in degrees:
+    pipe = make_pipeline(PolynomialFeatures(d), Ridge(alpha=0.01))
+    train_scores, val_scores = validation_curve(
+        pipe, X, y, param_name=&quot;polynomialfeatures__degree&quot;,
+        param_range=[d], cv=5, scoring=&quot;neg_mean_squared_error&quot;
+    )
+    train_scores_all.append(-train_scores.mean())
+    val_scores_all.append(-val_scores.mean())</code></pre><p>This gives you the bias-variance tradeoff curve directly. Where the validation score is worst relative to train score, variance dominates. Where both are bad, bias dominates.</p><h3 id="learning-curve-sweep-training-set-size">Learning Curve: Sweep Training Set Size</h3><pre class="python"><code>from sklearn.model_selection import learning_curve
+
+pipe = make_pipeline(PolynomialFeatures(5), Ridge(alpha=0.01))
+train_sizes, train_scores, val_scores = learning_curve(
+    pipe, X, y, train_sizes=np.linspace(0.1, 1.0, 10),
+    cv=5, scoring=&quot;neg_mean_squared_error&quot;
+)
+train_mse = -train_scores.mean(axis=1)
+val_mse = -val_scores.mean(axis=1)</code></pre><p>Plot <code>train_mse</code> and <code>val_mse</code> against <code>train_sizes</code>. The shape tells you everything about your model.</p><h3 id="cross-validation-with-regularization-sweep">Cross-Validation with Regularization Sweep</h3><pre class="python"><code>from sklearn.model_selection import cross_val_score
+
+alphas = [0.001, 0.01, 0.1, 1.0, 10.0, 100.0]
+for alpha in alphas:
+    pipe = make_pipeline(PolynomialFeatures(10), Ridge(alpha=alpha))
+    scores = cross_val_score(pipe, X, y, cv=5, scoring=&quot;neg_mean_squared_error&quot;)
+    print(f&quot;alpha={alpha:&gt;7.3f}  MSE={-scores.mean():.4f} +/- {scores.std():.4f}&quot;)</code></pre><p>This sweeps regularization strength for a fixed model complexity. You will see the same bias-variance tradeoff: low alpha means high variance, high alpha means high bias.</p><h3 id="putting-it-all-together-a-complete-diagnostic-workflow">Putting It All Together: A Complete Diagnostic Workflow</h3><p>In practice, you run these diagnostics in sequence:</p><ol type="1"><li>Train your model. Compute train and test error.</li><li>If both are high: you have a bias problem. Skip to step 4.</li><li>If train is low but test is high: you have a variance problem. Generate a learning curve to see if more data will help. If not, regularize.</li><li>Generate a validation curve sweeping your main complexity parameter. Find the sweet spot.</li><li>At the sweet spot, generate a learning curve. If the gap is still large, you need more data or regularization.</li><li>Try Ridge/Lasso with different alpha values using <code>cross_val_score</code>. Pick the alpha where cross-validated error is lowest.</li></ol><p>This takes 10-15 minutes of compute for most tabular datasets and saves hours of guessing.</p><h2 id="ship-it">Ship It</h2><p>This lesson produces: <code>outputs/prompt-model-diagnostics.md</code></p><h2 id="exercises">Exercises</h2><ol type="1"><li><p>Run the decomposition with <code>noise_std=0</code> (no noise). What happens to the irreducible error term? Does the optimal complexity change?</p></li><li><p>Increase the training set size from 30 to 300. How does this affect the variance component? Does the optimal polynomial degree shift?</p></li><li><p>Add L2 regularization (Ridge regression) to the experiment. For a fixed high-degree polynomial (degree 15), sweep lambda from 0 to 100. Plot $\text{bias}^2$ and variance as functions of lambda.</p></li><li><p>Modify the true function from a polynomial to <code>sin(x)</code>. How does the bias-variance decomposition change? Is there still a clear optimal degree?</p></li><li><p>Implement a simple bootstrap aggregating (bagging) wrapper: train 10 models on bootstrap samples and average predictions. Show that this reduces variance without increasing bias much.</p></li></ol><h2 id="key-terms">Key Terms</h2><table><thead><tr class="header"><th>Term</th><th>What people say</th><th>What it actually means</th></tr></thead><tbody><tr class="odd"><td>Bias</td><td>"The model is too simple"</td><td>Systematic error from wrong assumptions. The gap between the average model prediction and truth.</td></tr><tr class="even"><td>Variance</td><td>"The model is overfitting"</td><td>Error from sensitivity to training data. How much predictions change across different training sets.</td></tr><tr class="odd"><td>Irreducible error</td><td>"Noise in the data"</td><td>Error from randomness in the true data-generating process. No model can eliminate it.</td></tr><tr class="even"><td>Underfitting</td><td>"Not learning enough"</td><td>Model has high bias. It misses the real pattern even on training data.</td></tr><tr class="odd"><td>Overfitting</td><td>"Memorizing the data"</td><td>Model has high variance. It fits noise in training data that does not generalize.</td></tr><tr class="even"><td>Regularization</td><td>"Constraining the model"</td><td>Adding a penalty to reduce model complexity, trading bias for lower variance.</td></tr><tr class="odd"><td>Double descent</td><td>"More parameters can help"</td><td>Test error decreases again when model capacity far exceeds the interpolation threshold.</td></tr><tr class="even"><td>Model complexity</td><td>"How flexible the model is"</td><td>The capacity of a model to fit arbitrary patterns. Controlled by architecture, features, or regularization.</td></tr></tbody></table><h2 id="further-reading">Further Reading</h2><ul><li><a href="https://hastie.su.domains/ElemStatLearn/">Hastie, Tibshirani, Friedman: Elements of Statistical Learning, Ch. 7</a> -- the definitive treatment of bias-variance decomposition</li><li><a href="https://arxiv.org/abs/1812.11118">Belkin et al., Reconciling modern machine learning practice and the bias-variance trade-off (2019)</a> -- the double descent paper</li><li><a href="https://arxiv.org/abs/1912.02292">Nakkiran et al., Deep Double Descent (2019)</a> -- epoch-wise and sample-wise double descent</li><li><a href="http://scott.fortmann-roe.com/docs/BiasVariance.html">Scott Fortmann-Roe: Understanding the Bias-Variance Tradeoff</a> -- clear visual explanation</li></ul>
+</article><h2>Исходники Python</h2><details><summary>bias_variance.py</summary><pre><code>import numpy as np
+import warnings
+warnings.filterwarnings(&quot;ignore&quot;)
+
+
+def true_function(x):
+    return np.sin(1.5 * x) + 0.5 * x
+
+
+def generate_data(n_samples=30, noise_std=0.5, x_range=(-3, 3), seed=None):
+    rng = np.random.RandomState(seed)
+    x = rng.uniform(x_range[0], x_range[1], n_samples)
+    y = true_function(x) + rng.normal(0, noise_std, n_samples)
+    return x, y
+
+
+def fit_polynomial(x_train, y_train, degree, lam=0.0):
+    X = np.column_stack([x_train ** d for d in range(degree + 1)])
+    if lam &gt; 0:
+        penalty = lam * np.eye(X.shape[1])
+        penalty[0, 0] = 0
+        w = np.linalg.solve(X.T @ X + penalty, X.T @ y_train)
+    else:
+        w = np.linalg.lstsq(X, y_train, rcond=None)[0]
+    return w
+
+
+def predict_polynomial(x, w):
+    degree = len(w) - 1
+    X = np.column_stack([x ** d for d in range(degree + 1)])
+    return X @ w
+
+
+def bias_variance_decomposition(
+    degrees,
+    n_bootstrap=200,
+    n_train=30,
+    noise_std=0.5,
+    n_test=100,
+    lam=0.0,
+):
+    rng = np.random.RandomState(42)
+    x_test = np.linspace(-2.5, 2.5, n_test)
+    y_true = true_function(x_test)
+
+    results = {}
+
+    for degree in degrees:
+        predictions = np.zeros((n_bootstrap, n_test))
+
+        for b in range(n_bootstrap):
+            x_train, y_train = generate_data(
+                n_samples=n_train, noise_std=noise_std, seed=rng.randint(0, 100000)
+            )
+            w = fit_polynomial(x_train, y_train, degree, lam=lam)
+            predictions[b] = predict_polynomial(x_test, w)
+
+        mean_pred = predictions.mean(axis=0)
+        bias_sq = np.mean((mean_pred - y_true) ** 2)
+        variance = np.mean(predictions.var(axis=0))
+        total_error = np.mean(np.mean((predictions - y_true) ** 2, axis=1)) + noise_std ** 2
+
+        results[degree] = {
+            &quot;bias_sq&quot;: bias_sq,
+            &quot;variance&quot;: variance,
+            &quot;total_error&quot;: total_error,
+            &quot;noise&quot;: noise_std ** 2,
+        }
+
+    return results
+
+
+def print_decomposition(results):
+    print(f&quot;{&#x27;Degree&#x27;:&gt;6}  {&#x27;Bias^2&#x27;:&gt;10}  {&#x27;Variance&#x27;:&gt;10}  {&#x27;Noise&#x27;:&gt;10}  {&#x27;Total&#x27;:&gt;10}  {&#x27;B+V+N&#x27;:&gt;10}&quot;)
+    print(&quot;-&quot; * 70)
+    for degree, r in sorted(results.items()):
+        bvn = r[&quot;bias_sq&quot;] + r[&quot;variance&quot;] + r[&quot;noise&quot;]
+        print(
+            f&quot;{degree:&gt;6d}  {r[&#x27;bias_sq&#x27;]:&gt;10.4f}  {r[&#x27;variance&#x27;]:&gt;10.4f}  &quot;
+            f&quot;{r[&#x27;noise&#x27;]:&gt;10.4f}  {r[&#x27;total_error&#x27;]:&gt;10.4f}  {bvn:&gt;10.4f}&quot;
+        )
+
+
+def find_optimal(results):
+    best_degree = min(results, key=lambda d: results[d][&quot;total_error&quot;])
+    return best_degree
+
+
+def demo_basic_decomposition():
+    print(&quot;=&quot; * 70)
+    print(&quot;BIAS-VARIANCE DECOMPOSITION&quot;)
+    print(&quot;True function: sin(1.5x) + 0.5x&quot;)
+    print(&quot;Noise std: 0.5, Training samples: 30, Bootstrap rounds: 200&quot;)
+    print(&quot;=&quot; * 70)
+    print()
+
+    degrees = [1, 2, 3, 5, 7, 10, 15]
+    results = bias_variance_decomposition(degrees)
+    print_decomposition(results)
+
+    best = find_optimal(results)
+    print(f&quot;\nOptimal degree: {best}&quot;)
+    print(f&quot;  Bias^2:   {results[best][&#x27;bias_sq&#x27;]:.4f}&quot;)
+    print(f&quot;  Variance: {results[best][&#x27;variance&#x27;]:.4f}&quot;)
+    print(f&quot;  Total:    {results[best][&#x27;total_error&#x27;]:.4f}&quot;)
+
+
+def demo_complexity_tradeoff():
+    print()
+    print(&quot;=&quot; * 70)
+    print(&quot;MODEL COMPLEXITY TRADEOFF&quot;)
+    print(&quot;Sweeping polynomial degree from 1 to 15&quot;)
+    print(&quot;=&quot; * 70)
+    print()
+
+    degrees = list(range(1, 16))
+    results = bias_variance_decomposition(degrees)
+
+    print(f&quot;{&#x27;Degree&#x27;:&gt;6}  {&#x27;Bias^2&#x27;:&gt;10}  {&#x27;Variance&#x27;:&gt;10}  {&#x27;Total&#x27;:&gt;10}  {&#x27;Dominant&#x27;:&gt;12}&quot;)
+    print(&quot;-&quot; * 60)
+    for degree in degrees:
+        r = results[degree]
+        dominant = &quot;BIAS&quot; if r[&quot;bias_sq&quot;] &gt; r[&quot;variance&quot;] else &quot;VARIANCE&quot;
+        print(
+            f&quot;{degree:&gt;6d}  {r[&#x27;bias_sq&#x27;]:&gt;10.4f}  {r[&#x27;variance&#x27;]:&gt;10.4f}  &quot;
+            f&quot;{r[&#x27;total_error&#x27;]:&gt;10.4f}  {dominant:&gt;12}&quot;
+        )
+
+    crossover = None
+    for d in degrees[:-1]:
+        if results[d][&quot;bias_sq&quot;] &gt; results[d][&quot;variance&quot;]:
+            if results[d + 1][&quot;bias_sq&quot;] &lt;= results[d + 1][&quot;variance&quot;]:
+                crossover = d + 1
+                break
+
+    if crossover:
+        print(f&quot;\nBias-variance crossover at degree {crossover}&quot;)
+        print(&quot;Below this: bias dominates (underfitting)&quot;)
+        print(&quot;Above this: variance dominates (overfitting)&quot;)
+
+
+def demo_regularization_effect():
+    print()
+    print(&quot;=&quot; * 70)
+    print(&quot;REGULARIZATION EFFECT (L2 / Ridge)&quot;)
+    print(&quot;Fixed degree=10, sweeping lambda&quot;)
+    print(&quot;=&quot; * 70)
+    print()
+
+    lambdas = [0.0, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0]
+
+    print(f&quot;{&#x27;Lambda&#x27;:&gt;10}  {&#x27;Bias^2&#x27;:&gt;10}  {&#x27;Variance&#x27;:&gt;10}  {&#x27;Total&#x27;:&gt;10}&quot;)
+    print(&quot;-&quot; * 50)
+
+    for lam in lambdas:
+        results = bias_variance_decomposition([10], lam=lam)
+        r = results[10]
+        print(f&quot;{lam:&gt;10.3f}  {r[&#x27;bias_sq&#x27;]:&gt;10.4f}  {r[&#x27;variance&#x27;]:&gt;10.4f}  {r[&#x27;total_error&#x27;]:&gt;10.4f}&quot;)
+
+    print()
+    print(&quot;As lambda increases:&quot;)
+    print(&quot;  - Variance decreases (model is more constrained)&quot;)
+    print(&quot;  - Bias increases (model is forced to be simpler)&quot;)
+    print(&quot;  - Optimal lambda balances these two effects&quot;)
+
+
+def demo_data_size_effect():
+    print()
+    print(&quot;=&quot; * 70)
+    print(&quot;TRAINING SET SIZE EFFECT&quot;)
+    print(&quot;Fixed degree=5, varying n_train&quot;)
+    print(&quot;=&quot; * 70)
+    print()
+
+    sizes = [10, 20, 50, 100, 200, 500]
+
+    print(f&quot;{&#x27;N_train&#x27;:&gt;8}  {&#x27;Bias^2&#x27;:&gt;10}  {&#x27;Variance&#x27;:&gt;10}  {&#x27;Total&#x27;:&gt;10}&quot;)
+    print(&quot;-&quot; * 50)
+
+    for n in sizes:
+        results = bias_variance_decomposition([5], n_train=n)
+        r = results[5]
+        print(f&quot;{n:&gt;8d}  {r[&#x27;bias_sq&#x27;]:&gt;10.4f}  {r[&#x27;variance&#x27;]:&gt;10.4f}  {r[&#x27;total_error&#x27;]:&gt;10.4f}&quot;)
+
+    print()
+    print(&quot;More data reduces variance but does not affect bias.&quot;)
+    print(&quot;If your problem is high bias, more data will not help.&quot;)
+
+
+def demo_diagnosis():
+    print()
+    print(&quot;=&quot; * 70)
+    print(&quot;UNDERFITTING vs OVERFITTING DIAGNOSIS&quot;)
+    print(&quot;=&quot; * 70)
+    print()
+
+    rng = np.random.RandomState(42)
+    x_train, y_train = generate_data(n_samples=30, seed=42)
+    x_test, y_test = generate_data(n_samples=100, seed=99)
+
+    cases = [
+        (1, &quot;Linear (degree 1)&quot;),
+        (4, &quot;Polynomial (degree 4)&quot;),
+        (15, &quot;Polynomial (degree 15)&quot;),
+    ]
+
+    for degree, name in cases:
+        w = fit_polynomial(x_train, y_train, degree)
+        train_pred = predict_polynomial(x_train, w)
+        test_pred = predict_polynomial(x_test, w)
+
+        train_mse = np.mean((train_pred - y_train) ** 2)
+        test_mse = np.mean((test_pred - y_test) ** 2)
+        gap = test_mse - train_mse
+
+        if train_mse &gt; 0.5 and test_mse &gt; 0.5 and gap &lt; train_mse * 0.5:
+            diagnosis = &quot;HIGH BIAS (underfitting)&quot;
+        elif gap &gt; train_mse * 2:
+            diagnosis = &quot;HIGH VARIANCE (overfitting)&quot;
+        else:
+            diagnosis = &quot;REASONABLE FIT&quot;
+
+        print(f&quot;{name}:&quot;)
+        print(f&quot;  Train MSE: {train_mse:.4f}&quot;)
+        print(f&quot;  Test MSE:  {test_mse:.4f}&quot;)
+        print(f&quot;  Gap:       {gap:.4f}&quot;)
+        print(f&quot;  Diagnosis: {diagnosis}&quot;)
+        print()
+
+
+def demo_learning_curves():
+    print()
+    print(&quot;=&quot; * 70)
+    print(&quot;LEARNING CURVES&quot;)
+    print(&quot;Train vs test error as training set size grows&quot;)
+    print(&quot;=&quot; * 70)
+    print()
+
+    rng = np.random.RandomState(42)
+    x_test = np.linspace(-2.5, 2.5, 200)
+    y_test = true_function(x_test)
+
+    sizes = [10, 15, 20, 30, 50, 75, 100, 150, 200, 300]
+
+    for degree, label in [(1, &quot;Degree 1 (high bias)&quot;), (5, &quot;Degree 5 (balanced)&quot;), (12, &quot;Degree 12 (high variance)&quot;)]:
+        print(f&quot;  {label}:&quot;)
+        print(f&quot;  {&#x27;N_train&#x27;:&gt;8}  {&#x27;Train MSE&#x27;:&gt;10}  {&#x27;Test MSE&#x27;:&gt;10}  {&#x27;Gap&#x27;:&gt;10}&quot;)
+        print(f&quot;  {&#x27;-&#x27; * 48}&quot;)
+
+        for n in sizes:
+            train_errors = []
+            test_errors = []
+            for seed in range(50):
+                x_train, y_train = generate_data(n_samples=n, seed=rng.randint(0, 100000))
+                try:
+                    w = fit_polynomial(x_train, y_train, degree)
+                    train_pred = predict_polynomial(x_train, w)
+                    test_pred = predict_polynomial(x_test, w)
+                    train_mse = np.mean((train_pred - y_train) ** 2)
+                    test_mse = np.mean((test_pred - y_test) ** 2)
+                    train_errors.append(train_mse)
+                    test_errors.append(test_mse)
+                except (np.linalg.LinAlgError, ValueError):
+                    continue
+
+            if train_errors:
+                avg_train = np.mean(train_errors)
+                avg_test = np.mean(test_errors)
+                gap = avg_test - avg_train
+                print(f&quot;  {n:&gt;8d}  {avg_train:&gt;10.4f}  {avg_test:&gt;10.4f}  {gap:&gt;10.4f}&quot;)
+
+        print()
+
+    print(&quot;High bias (degree 1): both curves converge to HIGH error. Gap stays small.&quot;)
+    print(&quot;High variance (degree 12): train error stays low, test error stays high.&quot;)
+    print(&quot;More data reduces variance but cannot fix bias.&quot;)
+
+
+def demo_regularization_sweep():
+    print()
+    print(&quot;=&quot; * 70)
+    print(&quot;REGULARIZATION SWEEP (Ridge alpha vs Bias/Variance)&quot;)
+    print(&quot;Fixed degree=15, sweeping alpha from 0.001 to 100&quot;)
+    print(&quot;=&quot; * 70)
+    print()
+
+    alphas = [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0, 50.0, 100.0]
+
+    print(f&quot;  {&#x27;Alpha&#x27;:&gt;10}  {&#x27;Bias^2&#x27;:&gt;10}  {&#x27;Variance&#x27;:&gt;10}  {&#x27;Total&#x27;:&gt;10}  {&#x27;Dominant&#x27;:&gt;12}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 60}&quot;)
+
+    best_alpha = None
+    best_total = float(&quot;inf&quot;)
+
+    for alpha in alphas:
+        results = bias_variance_decomposition([15], lam=alpha, n_bootstrap=200)
+        r = results[15]
+        dominant = &quot;BIAS&quot; if r[&quot;bias_sq&quot;] &gt; r[&quot;variance&quot;] else &quot;VARIANCE&quot;
+        print(
+            f&quot;  {alpha:&gt;10.3f}  {r[&#x27;bias_sq&#x27;]:&gt;10.4f}  {r[&#x27;variance&#x27;]:&gt;10.4f}  &quot;
+            f&quot;{r[&#x27;total_error&#x27;]:&gt;10.4f}  {dominant:&gt;12}&quot;
+        )
+        if r[&quot;total_error&quot;] &lt; best_total:
+            best_total = r[&quot;total_error&quot;]
+            best_alpha = alpha
+
+    print()
+    print(f&quot;Optimal alpha: {best_alpha}&quot;)
+    print(f&quot;  Total error at optimal: {best_total:.4f}&quot;)
+    print()
+    print(&quot;Small alpha: variance dominates (model is unconstrained, fits noise)&quot;)
+    print(&quot;Large alpha: bias dominates (model is over-constrained, misses signal)&quot;)
+    print(&quot;Optimal alpha balances both, sitting at the bottom of the U-curve.&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    demo_basic_decomposition()
+    demo_complexity_tradeoff()
+    demo_regularization_effect()
+    demo_data_size_effect()
+    demo_diagnosis()
+    demo_learning_curves()
+    demo_regularization_sweep()
+    print(&quot;All bias-variance demos complete.&quot;)
+</code></pre></details><details><summary>Автор и лицензия MIT</summary><pre>MIT License
+
+Copyright (c) 2026 Rohit Ghumare
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details></main></html>

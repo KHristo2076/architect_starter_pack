@@ -1,0 +1,260 @@
+{
+  "id": "devops-k8s-workloads",
+  "course": "devops",
+  "title": "Kubernetes: workload, сеть и данные",
+  "description": "Pod, Deployment, Service, конфигурация и PostgreSQL с постоянным хранилищем.",
+  "stage": "Kubernetes",
+  "days": "Дни 51–55",
+  "source": "DevOps Roadmap 2026",
+  "sourceUrl": "https://github.com/milanm/DevOps-Roadmap",
+  "lessons": [
+    {
+      "id": "devops-d51",
+      "day": 51,
+      "title": "Pod и labels: как Kubernetes находит связанные объекты",
+      "topic": "Pods, labels и selectors",
+      "minutes": 120,
+      "lead": "Pod существует и Running, но Service его не видит. Связь создаёт не имя, а совпадение labels и selector.",
+      "course": "devops",
+      "level": 1,
+      "skill": "Pods, labels и selectors",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Pod — наименьшая единица развёртывания, объединяющая контейнеры с общей сетевой средой. Labels являются метаданными для выбора, selectors используются controllers и Service. Изменение Pod template в Deployment создаёт новую линию ReplicaSet, тогда как ручное изменение labels может нарушить ownership или сетевую привязку."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Создай Pod и Deployment с явными labels, сравни `kubectl get --show-labels` и selectors. Используй `kubectl get events`, describe и YAML для Pending. Удали дочерний Pod и наблюдай желаемое число. Изменение labels в учебном сценарии должно быть осознанным: не меняй ownership поля вслепую."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Namespace не является полноценной границей безопасности без RBAC/network и других контролей. Одинаковое имя не заменяет selector. Статус Pod может быть Running при failed readiness и отсутствии endpoints. Standalone Pod не обладает self-healing контроллера Deployment."
+        }
+      ],
+      "reading": {
+        "book": "Kubernetes concepts",
+        "author": "Kubernetes project",
+        "chapter": "Декларативные объекты и контуры согласования",
+        "url": "https://kubernetes.io/docs/concepts/",
+        "takeaway": "Namespace не является полноценной границей безопасности без RBAC/network и других контролей. Одинаковое имя не заменяет selector. Статус Pod может быть Running при failed readiness и отсутствии endpoints. Standalone Pod не обладает self-healing контроллера Deployment."
+      },
+      "hints": [
+        "Namespace не является полноценной границей безопасности без RBAC/network и других контролей. Одинаковое имя не заменяет selector. Статус Pod может быть Running при failed readiness и отсутствии endpoints. Standalone Pod не обладает self-healing контроллера Deployment."
+      ],
+      "kind": "choice",
+      "activityTitle": "Проверь инженерную модель",
+      "task": "Почему Service может иметь пустые endpoints при Running Pods?",
+      "options": [
+        "Kubernetes всегда выбирает Pods по имени, поэтому такая ситуация невозможна.",
+        "Selector Service не совпадает с labels или Pods не Ready; сначала сравнить labels, readiness и EndpointSlice.",
+        "Нужно обязательно удалить etcd, чтобы обновить endpoints.",
+        "Service работает только с StatefulSet и не поддерживает Deployment."
+      ],
+      "answer": 1,
+      "explanation": "Selector Service не совпадает с labels или Pods не Ready; сначала сравнить labels, readiness и EndpointSlice. Namespace не является полноценной границей безопасности без RBAC/network и других контролей. Одинаковое имя не заменяет selector. Статус Pod может быть Running при failed readiness и отсутствии endpoints. Standalone Pod не обладает self-healing контроллера Deployment.",
+      "feedback": [
+        "Namespace не является полноценной границей безопасности без RBAC/network и других контролей. Одинаковое имя не заменяет selector. Статус Pod может быть Running при failed readiness и отсутствии endpoints. Standalone Pod не обладает self-healing контроллера Deployment.",
+        "Selector Service не совпадает с labels или Pods не Ready; сначала сравнить labels, readiness и EndpointSlice. Namespace не является полноценной границей безопасности без RBAC/network и других контролей. Одинаковое имя не заменяет selector. Статус Pod может быть Running при failed readiness и отсутствии endpoints. Standalone Pod не обладает self-healing контроллера Deployment.",
+        "Namespace не является полноценной границей безопасности без RBAC/network и других контролей. Одинаковое имя не заменяет selector. Статус Pod может быть Running при failed readiness и отсутствии endpoints. Standalone Pod не обладает self-healing контроллера Deployment.",
+        "Namespace не является полноценной границей безопасности без RBAC/network и других контролей. Одинаковое имя не заменяет selector. Статус Pod может быть Running при failed readiness и отсутствии endpoints. Standalone Pod не обладает self-healing контроллера Deployment."
+      ]
+    },
+    {
+      "id": "devops-d52",
+      "day": 52,
+      "title": "Rolling update: наблюдать версии и готовность",
+      "topic": "Deployment и rollout",
+      "minutes": 180,
+      "lead": "Новый образ создан, но readiness не проходит. Проследи старый и новый ReplicaSet и выполни возврат с проверкой пользователя.",
+      "course": "devops",
+      "level": 3,
+      "skill": "Deployment и rollout",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Deployment управляет ReplicaSet revisions и постепенно меняет число Pod. `maxUnavailable` и `maxSurge` влияют на доступную capacity и временные ресурсы. Readiness определяет получение трафика, а Running лишь состояние контейнера. Rollout status и history помогают наблюдать переход, но возврат данных остаётся отдельной задачей."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Загрузи Notes API image в kind, настрой replicas, probes и resources. Обнови image и наблюдай ReplicaSet и Pod sequence. Затем выпусти readiness failure и сравни Running с отсутствием endpoints. Выполни rollback, smoke и проверь прежний digest. Изменение ConfigMap может требовать отдельного restart в зависимости от способа чтения."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "`kubectl apply` без ожидания rollout не является завершением выпуска. Автоматический rollback не гарантирован самим Deployment. Неправильный selector или immutable field может потребовать нового плана изменения, а не повторного apply. Старый образ должен оставаться доступным в registry."
+        }
+      ],
+      "reading": {
+        "book": "Kubernetes concepts",
+        "author": "Kubernetes project",
+        "chapter": "Декларативные объекты и контуры согласования",
+        "url": "https://kubernetes.io/docs/concepts/",
+        "takeaway": "`kubectl apply` без ожидания rollout не является завершением выпуска. Автоматический rollback не гарантирован самим Deployment. Неправильный selector или immutable field может потребовать нового плана изменения, а не повторного apply. Старый образ должен оставаться доступным в registry."
+      },
+      "hints": [
+        "`kubectl apply` без ожидания rollout не является завершением выпуска. Автоматический rollback не гарантирован самим Deployment. Неправильный selector или immutable field может потребовать нового плана изменения, а не повторного apply. Старый образ должен оставаться доступным в registry."
+      ],
+      "kind": "lab",
+      "activityTitle": "Лаборатория L22 · доказательство результата",
+      "task": "Выполни L22. Приложи rollout history, состояние двух ReplicaSet, разбор Running/NotReady, возврат предыдущей revision и успешный пользовательский smoke.",
+      "labCriteria": [
+        "Выполнен сценарий «Rolling update: наблюдать версии и готовность»; основной результат подтверждён воспроизводимой командой, тестом или отчётом.",
+        "Воспроизведён оговорённый сбой; причина доказана наблюдением, а исправление проверено повторным запуском.",
+        "README содержит прогноз, sanitized-доказательства и границу вывода; учебный стенд остановлен или очищен."
+      ],
+      "starter": "{\"evidence\": \"\", \"reflection\": \"\", \"checks\": []}",
+      "attachment": {
+        "label": "Открыть полное руководство L22",
+        "url": "/assets/devops-labs/L22.md"
+      }
+    },
+    {
+      "id": "devops-d53",
+      "day": 53,
+      "title": "Service: selector, endpoints и targetPort",
+      "topic": "Service и DNS",
+      "minutes": 180,
+      "lead": "DNS отвечает, но запрос не проходит. Диагностируй путь до конкретного container port, не перезапуская всё подряд.",
+      "course": "devops",
+      "level": 3,
+      "skill": "Service и DNS",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "Service предоставляет стабильное имя и виртуальный доступ к выбранным Pod. EndpointSlice показывает фактические backend addresses. `port` относится к Service, `targetPort` — к Pod/container. ClusterIP, NodePort и port-forward решают разные задачи доступа; Ingress/Gateway требуют работающего controller."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Из временного client Pod проверь DNS и HTTP Service. Сломай selector и наблюдай endpoints, затем восстанови его и отдельно сломай targetPort. Это показывает, что endpoints могут существовать при неверном backend port. Сравни NodePort и port-forward и удали временные правила после эксперимента."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Успешный DNS не доказывает доступность порта. Ingress/Gateway object без controller не создаёт трафик. NodePort не является полноценным production API gateway. NetworkPolicy может быть причиной только после проверки enforcing CNI и разрешённых flows."
+        }
+      ],
+      "reading": {
+        "book": "Kubernetes concepts",
+        "author": "Kubernetes project",
+        "chapter": "Декларативные объекты и контуры согласования",
+        "url": "https://kubernetes.io/docs/concepts/",
+        "takeaway": "Успешный DNS не доказывает доступность порта. Ingress/Gateway object без controller не создаёт трафик. NodePort не является полноценным production API gateway. NetworkPolicy может быть причиной только после проверки enforcing CNI и разрешённых flows."
+      },
+      "hints": [
+        "Успешный DNS не доказывает доступность порта. Ingress/Gateway object без controller не создаёт трафик. NodePort не является полноценным production API gateway. NetworkPolicy может быть причиной только после проверки enforcing CNI и разрешённых flows."
+      ],
+      "kind": "lab",
+      "activityTitle": "Лаборатория L23 · доказательство результата",
+      "task": "Выполни L23. Приложи раздельные доказательства DNS, selector, EndpointSlice, targetPort и application response, а также сравнение способов доступа и очистку namespace.",
+      "labCriteria": [
+        "Выполнен сценарий «Service: selector, endpoints и targetPort»; основной результат подтверждён воспроизводимой командой, тестом или отчётом.",
+        "Воспроизведён оговорённый сбой; причина доказана наблюдением, а исправление проверено повторным запуском.",
+        "README содержит прогноз, sanitized-доказательства и границу вывода; учебный стенд остановлен или очищен."
+      ],
+      "starter": "{\"evidence\": \"\", \"reflection\": \"\", \"checks\": []}",
+      "attachment": {
+        "label": "Открыть полное руководство L23",
+        "url": "/assets/devops-labs/L23.md"
+      }
+    },
+    {
+      "id": "devops-d54",
+      "day": 54,
+      "title": "Конфигурация и секреты: base64 не является шифрованием",
+      "topic": "ConfigMaps и Secrets",
+      "minutes": 120,
+      "lead": "Вынеси настройки из образа, но не создай иллюзию безопасности из-за типа Secret или masked output.",
+      "course": "devops",
+      "level": 1,
+      "skill": "ConfigMaps и Secrets",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "ConfigMap хранит несекретную конфигурацию, Secret предназначен для конфиденциальных данных и требует encryption at rest, узкого RBAC и ограничения монтирования. Base64 лишь кодирует. Env удобны, но могут раскрываться через diagnostics; volume имеет другие права и обновление. Внешний secret provider может уменьшить хранение в Git и etcd риски, но добавляет интеграцию."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Создай ConfigMap для DB host и отдельный Secret через локальную команду без записи реального пароля в Git. Проверь изменение ConfigMap и то, как приложение его читает. Дай app ServiceAccount без API token, если Kubernetes API не нужен. Негативно проверь, что diagnostics identity не может читать Secrets."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Обновление mounted ConfigMap не обязано мгновенно менять поведение процесса. Secret в env может остаться старым до recreate. Любой, кто может создавать Pod в namespace, может попытаться использовать доступный Secret; RBAC должен учитывать этот косвенный путь."
+        }
+      ],
+      "reading": {
+        "book": "Kubernetes concepts",
+        "author": "Kubernetes project",
+        "chapter": "Декларативные объекты и контуры согласования",
+        "url": "https://kubernetes.io/docs/concepts/",
+        "takeaway": "Обновление mounted ConfigMap не обязано мгновенно менять поведение процесса. Secret в env может остаться старым до recreate. Любой, кто может создавать Pod в namespace, может попытаться использовать доступный Secret; RBAC должен учитывать этот косвенный путь."
+      },
+      "hints": [
+        "Обновление mounted ConfigMap не обязано мгновенно менять поведение процесса. Secret в env может остаться старым до recreate. Любой, кто может создавать Pod в namespace, может попытаться использовать доступный Secret; RBAC должен учитывать этот косвенный путь."
+      ],
+      "kind": "choice",
+      "activityTitle": "Проверь инженерную модель",
+      "task": "Какой набор мер действительно улучшает защиту Kubernetes Secret?",
+      "options": [
+        "Записать пароль в ConfigMap и переименовать ключ.",
+        "Закодировать значение дважды в base64.",
+        "Encryption at rest, минимальный RBAC, ограниченное монтирование и при необходимости external store; base64 сам по себе не защищает.",
+        "Дать всем ServiceAccounts чтение Secrets, чтобы не было ошибок доступа."
+      ],
+      "answer": 2,
+      "explanation": "Encryption at rest, минимальный RBAC, ограниченное монтирование и при необходимости external store; base64 сам по себе не защищает. Обновление mounted ConfigMap не обязано мгновенно менять поведение процесса. Secret в env может остаться старым до recreate. Любой, кто может создавать Pod в namespace, может попытаться использовать доступный Secret; RBAC должен учитывать этот косвенный путь.",
+      "feedback": [
+        "Обновление mounted ConfigMap не обязано мгновенно менять поведение процесса. Secret в env может остаться старым до recreate. Любой, кто может создавать Pod в namespace, может попытаться использовать доступный Secret; RBAC должен учитывать этот косвенный путь.",
+        "Обновление mounted ConfigMap не обязано мгновенно менять поведение процесса. Secret в env может остаться старым до recreate. Любой, кто может создавать Pod в namespace, может попытаться использовать доступный Secret; RBAC должен учитывать этот косвенный путь.",
+        "Encryption at rest, минимальный RBAC, ограниченное монтирование и при необходимости external store; base64 сам по себе не защищает. Обновление mounted ConfigMap не обязано мгновенно менять поведение процесса. Secret в env может остаться старым до recreate. Любой, кто может создавать Pod в namespace, может попытаться использовать доступный Secret; RBAC должен учитывать этот косвенный путь.",
+        "Обновление mounted ConfigMap не обязано мгновенно менять поведение процесса. Secret в env может остаться старым до recreate. Любой, кто может создавать Pod в namespace, может попытаться использовать доступный Secret; RBAC должен учитывать этот косвенный путь."
+      ]
+    },
+    {
+      "id": "devops-d55",
+      "day": 55,
+      "title": "PostgreSQL в Kubernetes: identity, PVC и restore",
+      "topic": "PV, PVC и StatefulSet",
+      "minutes": 180,
+      "lead": "Пересоздание Pod должно сохранить данные, но StatefulSet сам по себе не обещает HA или резервную копию.",
+      "course": "devops",
+      "level": 3,
+      "skill": "PV, PVC и StatefulSet",
+      "theory": [
+        {
+          "title": "Сначала — модель системы",
+          "text": "PVC запрашивает хранение, PV представляет ресурс, StorageClass описывает provisioning. StatefulSet даёт стабильные network/pod identities и volume claims для подходящих stateful workloads. Reclaim policy определяет судьбу PV. Logical backup проверяется восстановлением и не заменяется тем, что Pod получил прежний volume."
+        },
+        {
+          "title": "Как это работает и как проверить",
+          "text": "Разверни PostgreSQL Service и StatefulSet с volumeClaimTemplates. Создай запись, удали Pod и проверь её после восстановления. Запиши PVC/PV/StorageClass и reclaim behavior. Выполни `pg_dump`, удали отдельную учебную запись и восстанови в другую базу, чтобы не уничтожить источник при первом restore."
+        },
+        {
+          "title": "Граница решения и типичный сбой",
+          "text": "Один StatefulSet Pod не переживает потерю единственного диска как полноценная HA-система. Удаление PVC может удалить данные. Volume snapshot и logical dump имеют разные consistency и restore границы. Не запускайте production-like базу с default credentials."
+        }
+      ],
+      "reading": {
+        "book": "Kubernetes concepts",
+        "author": "Kubernetes project",
+        "chapter": "Декларативные объекты и контуры согласования",
+        "url": "https://kubernetes.io/docs/concepts/",
+        "takeaway": "Один StatefulSet Pod не переживает потерю единственного диска как полноценная HA-система. Удаление PVC может удалить данные. Volume snapshot и logical dump имеют разные consistency и restore границы. Не запускайте production-like базу с default credentials."
+      },
+      "hints": [
+        "Один StatefulSet Pod не переживает потерю единственного диска как полноценная HA-система. Удаление PVC может удалить данные. Volume snapshot и logical dump имеют разные consistency и restore границы. Не запускайте production-like базу с default credentials."
+      ],
+      "kind": "lab",
+      "activityTitle": "Лаборатория L24 · доказательство результата",
+      "task": "Выполни L24. Приложи стабильную identity, сохранение записи после Pod recreate, анализ reclaim и отдельный проверенный logical restore с безопасной очисткой.",
+      "labCriteria": [
+        "Выполнен сценарий «PostgreSQL в Kubernetes: identity, PVC и restore»; основной результат подтверждён воспроизводимой командой, тестом или отчётом.",
+        "Воспроизведён оговорённый сбой; причина доказана наблюдением, а исправление проверено повторным запуском.",
+        "README содержит прогноз, sanitized-доказательства и границу вывода; учебный стенд остановлен или очищен."
+      ],
+      "starter": "{\"evidence\": \"\", \"reflection\": \"\", \"checks\": []}",
+      "attachment": {
+        "label": "Открыть полное руководство L24",
+        "url": "/assets/devops-labs/L24.md"
+      }
+    }
+  ]
+}

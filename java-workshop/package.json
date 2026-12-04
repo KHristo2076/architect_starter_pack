@@ -1,0 +1,13 @@
+{
+  "name": "byteclass-workshop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local learning platform for Java, DevOps and AI courses",
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "check": "node --check static/app.js && node --check static/devops.js && python3 -m py_compile backend/web.py"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
+}

@@ -71,6 +71,39 @@ public final class Workshop {
         }
     }
 
+    private static void customRun(HttpExchange exchange) throws IOException {
+        if (!"POST".equals(exchange.getRequestMethod()) ||
+            !"application/json".equalsIgnoreCase(exchange.getRequestHeaders().getFirst("Content-Type"))) {
+            error(exchange, 405, "Для запуска профиля нужен POST с JSON.");
+            return;
+        }
+        byte[] body = exchange.getRequestBody().readNBytes(20001);
+        if (body.length > 20000) {
+            error(exchange, 413, "Профиль должен быть объёмом до 20 000 байт.");
+            return;
+        }
+        String script;
+        try {
+            script = JSON.readTree(body).required("script").asText();
+            if (script.isBlank()) throw new IllegalArgumentException();
+        } catch (IllegalArgumentException | com.fasterxml.jackson.core.JsonProcessingException e) {
+            error(exchange, 400, "Передай поле script с текстом профиля k6.");
+            return;
+        }
+        if (!SLOT.tryAcquire()) {
+            error(exchange, 409, "Касса выполняет другой опыт. Повтори запуск через несколько секунд.");
+            return;
+        }
+        try {
+            reply(exchange, 200, "application/json", JSON.writeValueAsBytes(K6Run.custom(script)));
+        } catch (Exception e) {
+            e.printStackTrace();
+            error(exchange, 503, "Касса не завершила профиль. Проверь сценарий и запусти заново.");
+        } finally {
+            SLOT.release();
+        }
+    }
+
     private static void serve(HttpExchange exchange) throws IOException {
         try (exchange) {
             String path = exchange.getRequestURI().getPath();
@@ -86,6 +119,10 @@ public final class Workshop {
             }
             if (path.equals("/api/run")) {
                 run(exchange);
+                return;
+            }
+            if (path.equals("/k6/custom")) {
+                customRun(exchange);
                 return;
             }
             if (!exchange.getRequestMethod().equals("GET")) {

@@ -1,0 +1,39 @@
+name: notes-starter
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      APP_VERSION: training
+      DB_REQUIRED: "true"
+      DATABASE_URL: postgresql://notes:training-only@db:5432/notes
+      ENABLE_FAULTS: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    networks: [notes]
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: notes
+      POSTGRES_USER: notes
+      POSTGRES_PASSWORD: training-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notes -d notes"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    volumes:
+      - notes-data:/var/lib/postgresql/data
+    networks: [notes]
+networks:
+  notes:
+    driver: bridge
+volumes:
+  notes-data:

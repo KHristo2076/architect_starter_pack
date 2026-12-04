@@ -1,0 +1,73 @@
+.timing-lab {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px;
+  margin: 16px 0;
+  background: var(--panel, #fff);
+}
+.timing-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  align-items: center;
+  margin: 12px 0;
+}
+.timing-controls select {
+  margin-left: 6px;
+}
+.timing-story {
+  color: var(--muted, #666);
+  margin: 8px 0;
+}
+.timing-waterfall {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 6px;
+}
+.timing-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) 1fr 72px auto;
+  gap: 10px;
+  align-items: center;
+}
+.timing-label {
+  font-size: 0.9em;
+}
+.timing-track {
+  height: 14px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--line) 45%, transparent);
+  overflow: hidden;
+}
+.timing-bar {
+  display: block;
+  height: 100%;
+  border-radius: 7px;
+  background: #7c5cd6;
+}
+.timing-bar.stage-dns { background: #b85cd6; }
+.timing-bar.stage-tcp { background: #5c9dd6; }
+.timing-bar.stage-tls { background: #5cd6a4; }
+.timing-bar.stage-ttfb { background: #d69a5c; }
+.timing-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.timing-total {
+  font-weight: 600;
+  margin-top: 6px;
+}
+.timing-protocol {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  color: var(--muted, #666);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .timing-row {
+    grid-template-columns: 1fr 72px;
+  }
+  .timing-label {
+    grid-column: 1 / -1;
+  }
+}

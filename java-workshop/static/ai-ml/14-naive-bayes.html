@@ -1,0 +1,462 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="theme-color" content="#f8f8fb"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Naive Bayes · ML Fundamentals</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ai-ml/reader.css"><script src="/theme.js"></script><main class="source-reader"><nav><a href="/#ai-course/ai-data-ml">Вернуться к курсу</a><a href="/ai-ml/index.html">Оглавление Phase 2</a><button class="btn secondary" id="theme-toggle" type="button" aria-pressed="false">Тёмная тема</button></nav><article lang="en"><h1 id="naive-bayes">Naive Bayes</h1><blockquote><p>The "naive" assumption is wrong, and it works anyway. That's the beauty of it.</p></blockquote><p><strong>Type:</strong> Build <strong>Language:</strong> Python <strong>Prerequisites:</strong> Phase 2, Lessons 01-07 (classification, Bayes' theorem) <strong>Time:</strong> ~75 minutes</p><h2 id="learning-objectives">Learning Objectives</h2><ul><li>Implement Multinomial Naive Bayes from scratch with Laplace smoothing for text classification</li><li>Explain why the naive independence assumption is mathematically wrong but produces correct class rankings in practice</li><li>Compare Multinomial, Bernoulli, and Gaussian Naive Bayes variants and select the right one for a given feature type</li><li>Evaluate Naive Bayes against logistic regression on high-dimensional sparse data and explain the bias-variance tradeoff at work</li></ul><h2 id="the-problem">The Problem</h2><p>You need to classify text. Emails into spam or not-spam. Customer reviews into positive or negative. Support tickets into categories. You have thousands of features (one per word) and limited training data.</p><p>Most classifiers choke here. Logistic regression needs enough samples to estimate thousands of weights reliably. Decision trees split on one word at a time and overfit wildly. KNN in 10,000 dimensions is meaningless because every point is equally far from every other point.</p><p>Naive Bayes handles this. It makes a mathematically wrong assumption (that every feature is independent of every other feature given the class), and it still outperforms "smarter" models on text classification, especially with small training sets. It trains in a single pass through the data. It scales to millions of features. It produces probability estimates (though often poorly calibrated due to the independence assumption).</p><p>Understanding why a wrong assumption leads to good predictions teaches you something fundamental about machine learning: the best model is not the most correct one, it is the one with the best bias-variance tradeoff for your data.</p><h2 id="the-concept">The Concept</h2><h3 id="bayes-theorem-quick-review">Bayes' Theorem (Quick Review)</h3><p>Bayes' theorem flips conditional probabilities:</p><pre class="math"><code>P(\text{class} \mid \text{features}) = \frac{P(\text{features} \mid \text{class}) \cdot P(\text{class})}{P(\text{features})}</code></pre><p>We want <code>P(class | features)</code> -- the probability that a document belongs to a class given the words in it. We can compute this from:</p><ul><li><code>P(features | class)</code> -- the likelihood of seeing these words in documents of this class</li><li><code>P(class)</code> -- the prior probability of the class (how common is spam in general?)</li><li><code>P(features)</code> -- the evidence, same for all classes, so we can ignore it when comparing</li></ul><p>The class with the highest <code>P(class | features)</code> wins.</p><h3 id="the-naive-independence-assumption">The Naive Independence Assumption</h3><p>Computing <code>P(features | class)</code> exactly requires estimating the joint probability of all features together. With a vocabulary of 10,000 words, you would need to estimate a distribution over $2^{10{,}000}$ possible combinations. Impossible.</p><p>The naive assumption: every feature is conditionally independent given the class.</p><pre class="math"><code>P(w_1, w_2, \ldots, w_n \mid \text{class}) = P(w_1 \mid \text{class}) \cdot P(w_2 \mid \text{class}) \cdots P(w_n \mid \text{class})</code></pre><p>Instead of one impossible joint distribution, you estimate $n$ simple per-feature distributions. Each one needs only a count.</p><p>This assumption is obviously wrong. The words "machine" and "learning" are not independent in any document. But the classifier does not need correct probability estimates. It needs correct rankings -- which class has the highest probability. The independence assumption introduces systematic errors, but those errors affect all classes similarly, so the ranking stays correct.</p><h3 id="why-it-still-works">Why It Still Works</h3><p>Three reasons:</p><ol type="1"><li><p><strong>Ranking over calibration.</strong> Classification only needs the top-ranked class to be correct. Even if $P(\text{spam}) = 0.99999$ when the true probability is 0.7, the classifier still picks spam correctly. We do not need correct probabilities. We need the correct winner.</p></li><li><p><strong>High bias, low variance.</strong> The independence assumption is a strong prior. It constrains the model heavily, which prevents overfitting. With limited training data, a model that is slightly wrong but stable beats a model that is theoretically right but wildly unstable. This is the bias-variance tradeoff in action.</p></li><li><p><strong>Feature redundancy cancels out.</strong> Correlated features provide redundant evidence. The classifier double-counts this evidence, but it double-counts it for the correct class too. If "machine" and "learning" always appear together, both provide evidence for the "tech" class. NB counts them twice, but it counts them twice for the right class.</p></li></ol><p>A fourth, practical reason: Naive Bayes is extremely fast. Training is a single pass through the data counting frequencies. Prediction is a matrix multiplication. You can train on a million documents in seconds. This speed means you can iterate faster, try more feature sets, and run more experiments than with slower models.</p><h3 id="the-math-step-by-step">The Math Step by Step</h3><p>Let us trace through a concrete example. Suppose we have two classes: spam and not-spam. Our vocabulary has three words: "free", "money", "meeting".</p><p>Training data:</p><ul><li>Spam emails mention "free" 80 times, "money" 60 times, "meeting" 10 times (150 total words)</li><li>Not-spam emails mention "free" 5 times, "money" 10 times, "meeting" 100 times (115 total words)</li><li>40% of emails are spam, 60% are not-spam</li></ul><p>With Laplace smoothing ($\alpha=1$):</p><pre class="math"><code>\begin{aligned}
+P(\text{free} \mid \text{spam}) &amp;= (80 + 1) / (150 + 3) = 81/153 = 0.529 \\
+P(\text{money} \mid \text{spam}) &amp;= (60 + 1) / (150 + 3) = 61/153 = 0.399 \\
+P(\text{meeting} \mid \text{spam}) &amp;= (10 + 1) / (150 + 3) = 11/153 = 0.072 \\[6pt]
+P(\text{free} \mid \text{not-spam}) &amp;= (5 + 1) / (115 + 3) = 6/118 = 0.051 \\
+P(\text{money} \mid \text{not-spam}) &amp;= (10 + 1) / (115 + 3) = 11/118 = 0.093 \\
+P(\text{meeting} \mid \text{not-spam}) &amp;= (100 + 1) / (115 + 3) = 101/118 = 0.856
+\end{aligned}</code></pre><p>New email contains: "free" (2 times), "money" (1 time), "meeting" (0 times).</p><pre class="math"><code>\begin{aligned}
+\log P(\text{spam} \mid \text{email}) &amp;= \log(0.4) + 2 \log(0.529) + 1 \log(0.399) + 0 \log(0.072) \\
+&amp;= -0.916 + 2(-0.637) + (-0.919) + 0 \\
+&amp;= -3.109 \\[6pt]
+\log P(\text{not-spam} \mid \text{email}) &amp;= \log(0.6) + 2 \log(0.051) + 1 \log(0.093) + 0 \log(0.856) \\
+&amp;= -0.511 + 2(-2.976) + (-2.375) + 0 \\
+&amp;= -8.838
+\end{aligned}</code></pre><p>Spam wins by a large margin. The word "free" appearing twice is strong evidence for spam. Note that "meeting" not appearing contributes zero to both log sums ($0 \cdot \log P$) -- in Multinomial NB, absent words have no effect. It is Bernoulli NB that explicitly models word absence.</p><h3 id="three-variants">Three Variants</h3><p>Naive Bayes comes in three flavors. Each models <code>P(feature | class)</code> differently.</p><h4 id="multinomial-naive-bayes">Multinomial Naive Bayes</h4><p>Models each feature as a count. Best for text data where features are word frequencies or TF-IDF values.</p><pre class="math"><code>P(\text{word}_i \mid \text{class}) = \frac{\text{count of } \text{word}_i \text{ in class} + \alpha}{\text{total words in class} + \alpha \cdot \text{vocab\_size}}</code></pre><p>The <code>alpha</code> is Laplace smoothing (explained below). This variant is the workhorse for text classification.</p><h4 id="gaussian-naive-bayes">Gaussian Naive Bayes</h4><p>Models each feature as a normal distribution. Best for continuous features.</p><pre class="math"><code>P(x_i \mid \text{class}) = \frac{1}{\sqrt{2 \pi \cdot \text{var}}} \cdot \exp\left(-\frac{(x_i - \text{mean})^2}{2 \cdot \text{var}}\right)</code></pre><p>Each class gets its own mean and variance per feature. This works well when features genuinely follow a bell curve within each class.</p><h4 id="bernoulli-naive-bayes">Bernoulli Naive Bayes</h4><p>Models each feature as binary (present or absent). Best for short text or binary feature vectors.</p><pre class="math"><code>P(\text{word}_i \mid \text{class}) = \frac{\text{docs in class containing } \text{word}_i + \alpha}{\text{total docs in class} + 2 \alpha}</code></pre><p>Unlike Multinomial, Bernoulli explicitly penalizes the absence of a word. If "free" typically appears in spam but is absent from this email, Bernoulli counts that as evidence against spam.</p><h3 id="when-to-use-each-variant">When to Use Each Variant</h3><table><thead><tr class="header"><th>Variant</th><th>Feature Type</th><th>Best For</th><th>Example</th></tr></thead><tbody><tr class="odd"><td>Multinomial</td><td>Counts or frequencies</td><td>Text classification, bag-of-words</td><td>Email spam, topic classification</td></tr><tr class="even"><td>Gaussian</td><td>Continuous values</td><td>Tabular data with normal-ish features</td><td>Iris classification, sensor data</td></tr><tr class="odd"><td>Bernoulli</td><td>Binary (0/1)</td><td>Short text, binary feature vectors</td><td>SMS spam, presence/absence features</td></tr></tbody></table><h3 id="laplace-smoothing">Laplace Smoothing</h3><p>What happens when a word appears in the test data but never appeared in the training data for a particular class?</p><p>Without smoothing: <code>P(word | class) = 0/N = 0</code>. One zero multiplied through the entire product makes <code>P(class | features) = 0</code>, regardless of all other evidence. A single unseen word destroys the entire prediction, no matter how much other evidence supports it.</p><p>Laplace smoothing adds a small count <code>alpha</code> (usually 1) to every feature count:</p><pre class="math"><code>P(\text{word}_i \mid \text{class}) = \frac{\text{count}(\text{word}_i, \text{class}) + \alpha}{\text{total\_words\_in\_class} + \alpha \cdot \text{vocab\_size}}</code></pre><p>With $\alpha=1$, every word gets at least a tiny probability. The word "discombobulate" appearing in a test email no longer kills the spam probability. The smoothing has a Bayesian interpretation: it is equivalent to placing a uniform Dirichlet prior on the word distributions.</p><p>Higher alpha means stronger smoothing (more uniform distributions). Lower alpha means the model trusts the data more. Alpha is a hyperparameter you tune.</p><p>The effect of alpha:</p><table><thead><tr class="header"><th>Alpha</th><th>Effect</th><th>When to use</th></tr></thead><tbody><tr class="odd"><td>0.001</td><td>Almost no smoothing, trust the data</td><td>Very large training set, no unseen features expected</td></tr><tr class="even"><td>0.1</td><td>Light smoothing</td><td>Large training set</td></tr><tr class="odd"><td>1.0</td><td>Standard Laplace smoothing</td><td>Default starting point</td></tr><tr class="even"><td>10.0</td><td>Heavy smoothing, flattens distributions</td><td>Very small training set, many unseen features expected</td></tr></tbody></table><h3 id="log-space-computation">Log-Space Computation</h3><p>Multiplying hundreds of probabilities (each less than 1) causes floating-point underflow. The product becomes zero in floating point even though the true value is a very small positive number.</p><p>The solution: work in log space. Instead of multiplying probabilities, add their logarithms:</p><pre class="math"><code>\log P(\text{class} \mid x_1, x_2, \ldots, x_n) = \log P(\text{class}) + \sum_i \log P(x_i \mid \text{class})</code></pre><p>This turns the prediction into a dot product:</p><pre><code>log_scores = X @ log_feature_probs.T + log_class_priors
+prediction = argmax(log_scores)</code></pre><p>Matrix multiplication. That is why Naive Bayes prediction is so fast -- it is the same operation as a single-layer linear model.</p><h3 id="naive-bayes-vs-logistic-regression">Naive Bayes vs Logistic Regression</h3><p>Both are linear classifiers for text. The difference is in what they model.</p><table><thead><tr class="header"><th>Aspect</th><th>Naive Bayes</th><th>Logistic Regression</th></tr></thead><tbody><tr class="odd"><td>Type</td><td>Generative (models $P(X \mid Y){}$)</td><td>Discriminative (models $P(Y \mid X){}$)</td></tr><tr class="even"><td>Training</td><td>Count frequencies</td><td>Optimize loss function</td></tr><tr class="odd"><td>Small data</td><td>Better (strong prior helps)</td><td>Worse (not enough to estimate weights)</td></tr><tr class="even"><td>Large data</td><td>Worse (wrong assumption hurts)</td><td>Better (flexible boundary)</td></tr><tr class="odd"><td>Features</td><td>Assumes independence</td><td>Handles correlations</td></tr><tr class="even"><td>Speed</td><td>Single pass, very fast</td><td>Iterative optimization</td></tr><tr class="odd"><td>Calibration</td><td>Poor probabilities</td><td>Better probabilities</td></tr></tbody></table><p>Rule of thumb: start with Naive Bayes. If you have enough data and NB plateaus, switch to logistic regression.</p><h3 id="classification-pipeline">Classification Pipeline</h3><pre class="mermaid"><code>flowchart LR
+    A[Raw Text] --&gt; B[Tokenize]
+    B --&gt; C[Build Vocabulary]
+    C --&gt; D[Count Word Frequencies]
+    D --&gt; E[Apply Smoothing]
+    E --&gt; F[Compute Log Probabilities]
+    F --&gt; G[Predict: argmax P class given words]
+
+    style A fill:#f9f,stroke:#333
+    style G fill:#9f9,stroke:#333</code></pre><p>In practice, we work in log space to avoid floating-point underflow. Instead of multiplying many small probabilities, we add their logarithms:</p><pre class="math"><code>\log P(\text{class} \mid \text{features}) = \log P(\text{class}) + \sum_i \log P(\text{feature}_i \mid \text{class})</code></pre><pre class="figure"><code>naive-bayes</code></pre><h2 id="build-it">Build It</h2><p>The code in <code>code/naive_bayes.py</code> implements both MultinomialNB and GaussianNB from scratch.</p><h3 id="multinomialnb">MultinomialNB</h3><p>The from-scratch implementation:</p><ol type="1"><li><p><strong>fit(X, y)</strong>: For each class, count the frequency of each feature. Add Laplace smoothing. Compute log probabilities. Store class priors (log of class frequencies).</p></li><li><p><strong>predict_log_proba(X)</strong>: For each sample, compute $\log P(\text{class})$ + sum of $\log P(\text{feature}_i \mid \text{class})$ for all classes. This is a matrix multiplication: X @ log_probs.T + log_priors.</p></li><li><p><strong>predict(X)</strong>: Return the class with highest log probability.</p></li></ol><pre class="python"><code>class MultinomialNB:
+    def __init__(self, alpha=1.0):
+        self.alpha = alpha
+
+    def fit(self, X, y):
+        classes = np.unique(y)
+        n_classes = len(classes)
+        n_features = X.shape[1]
+
+        self.classes_ = classes
+        self.class_log_prior_ = np.zeros(n_classes)
+        self.feature_log_prob_ = np.zeros((n_classes, n_features))
+
+        for i, c in enumerate(classes):
+            X_c = X[y == c]
+            self.class_log_prior_[i] = np.log(X_c.shape[0] / X.shape[0])
+            counts = X_c.sum(axis=0) + self.alpha
+            self.feature_log_prob_[i] = np.log(counts / counts.sum())
+
+        return self</code></pre><p>The key insight: after fitting, prediction is just matrix multiplication plus a bias. This is why Naive Bayes is so fast.</p><h3 id="gaussiannb">GaussianNB</h3><p>For continuous features, we estimate mean and variance per class per feature:</p><pre class="python"><code>class GaussianNB:
+    def __init__(self):
+        pass
+
+    def fit(self, X, y):
+        classes = np.unique(y)
+        self.classes_ = classes
+        self.means_ = np.zeros((len(classes), X.shape[1]))
+        self.vars_ = np.zeros((len(classes), X.shape[1]))
+        self.priors_ = np.zeros(len(classes))
+
+        for i, c in enumerate(classes):
+            X_c = X[y == c]
+            self.means_[i] = X_c.mean(axis=0)
+            self.vars_[i] = X_c.var(axis=0) + 1e-9
+            self.priors_[i] = X_c.shape[0] / X.shape[0]
+
+        return self</code></pre><p>Prediction uses the Gaussian PDF per feature, multiplied across features (added in log space).</p><h3 id="demo-text-classification">Demo: Text Classification</h3><p>The code generates synthetic bag-of-words data simulating two classes (tech articles vs sports articles). Each class has a different word frequency distribution. MultinomialNB classifies them using word counts.</p><p>The synthetic data works like this: we create 200 "words" (feature columns). Words 0-39 have high frequency in tech articles and low in sports. Words 80-119 have high frequency in sports and low in tech. Words 40-79 are medium frequency in both. This creates a realistic scenario where some words are strong class indicators and others are noise.</p><h3 id="demo-continuous-features">Demo: Continuous Features</h3><p>The code generates Iris-like data (3 classes, 4 features, Gaussian clusters). GaussianNB classifies using per-class mean and variance. Each class has a different center (mean vector) and different spread (variance), mimicking real-world data where measurements differ systematically between categories.</p><p>The code also demonstrates:</p><ul><li><strong>Smoothing comparison:</strong> Training MultinomialNB with different alpha values to show the effect of smoothing strength on accuracy.</li><li><strong>Training size experiment:</strong> How NB accuracy improves as training data grows from 20 to 1600 samples. NB reaches decent accuracy even with very few samples -- this is its main advantage.</li><li><strong>Confusion matrix:</strong> Per-class precision, recall, and F1 score to show where NB makes mistakes.</li></ul><h3 id="prediction-speed">Prediction Speed</h3><p>Naive Bayes prediction is a matrix multiplication. For $n$ samples with $d$ features and $k$ classes:</p><ul><li>MultinomialNB: one matrix multiply $(n \times d) \mathbin{@} (d \times k) = O(n \cdot d \cdot k)$</li><li>GaussianNB: $n \cdot k$ Gaussian PDF evaluations, each over $d$ features = $O(n \cdot d \cdot k)$</li></ul><p>Both are linear in every dimension. Compare this to KNN (which requires distance computation to all training points) or SVM with RBF kernel (which requires kernel evaluation against all support vectors). NB is faster by orders of magnitude at prediction time.</p><h2 id="use-it">Use It</h2><p>With sklearn, both variants are one-liners:</p><pre class="python"><code>from sklearn.naive_bayes import GaussianNB, MultinomialNB
+
+gnb = GaussianNB()
+gnb.fit(X_train, y_train)
+print(f&quot;GaussianNB accuracy: {gnb.score(X_test, y_test):.3f}&quot;)
+
+mnb = MultinomialNB(alpha=1.0)
+mnb.fit(X_train_counts, y_train)
+print(f&quot;MultinomialNB accuracy: {mnb.score(X_test_counts, y_test):.3f}&quot;)</code></pre><p>For text classification with sklearn:</p><pre class="python"><code>from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.pipeline import Pipeline
+
+text_clf = Pipeline([
+    (&quot;vectorizer&quot;, CountVectorizer()),
+    (&quot;classifier&quot;, MultinomialNB(alpha=1.0)),
+])
+
+text_clf.fit(train_texts, train_labels)
+accuracy = text_clf.score(test_texts, test_labels)</code></pre><p>The code in <code>naive_bayes.py</code> compares from-scratch implementations against sklearn on the same data to verify correctness.</p><h3 id="tf-idf-with-naive-bayes">TF-IDF with Naive Bayes</h3><p>Raw word counts give every word equal weight per occurrence. But common words like "the" and "is" appear frequently in every class -- they carry no information. TF-IDF (Term Frequency - Inverse Document Frequency) downweights common words and upweights rare, discriminative words.</p><pre class="python"><code>from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.pipeline import Pipeline
+
+text_clf = Pipeline([
+    (&quot;tfidf&quot;, TfidfVectorizer()),
+    (&quot;classifier&quot;, MultinomialNB(alpha=0.1)),
+])</code></pre><p>TF-IDF values are non-negative, so they work with MultinomialNB. The combination of TF-IDF + MultinomialNB is one of the strongest baselines for text classification. It frequently beats more complex models on datasets with fewer than 10,000 training samples.</p><h3 id="bernoullinb-for-short-text">BernoulliNB for Short Text</h3><p>For short text (tweets, SMS, chat messages), BernoulliNB can outperform MultinomialNB. Short texts have low word counts, so the frequency information that MultinomialNB relies on is noisy. BernoulliNB only cares about presence or absence, which is more reliable with short text.</p><pre class="python"><code>from sklearn.naive_bayes import BernoulliNB
+from sklearn.feature_extraction.text import CountVectorizer
+
+text_clf = Pipeline([
+    (&quot;vectorizer&quot;, CountVectorizer(binary=True)),
+    (&quot;classifier&quot;, BernoulliNB(alpha=1.0)),
+])</code></pre><p>The <code>binary=True</code> flag in CountVectorizer converts all counts to 0/1. Without it, BernoulliNB still works but is seeing counts that it was not designed for.</p><h3 id="calibrating-nb-probabilities">Calibrating NB Probabilities</h3><p>NB probabilities are poorly calibrated. When NB says $P(\text{spam}) = 0.95$, the true probability might be 0.7. If you need reliable probability estimates (for example, to set a threshold or to combine with other models), use sklearn's CalibratedClassifierCV:</p><pre class="python"><code>from sklearn.calibration import CalibratedClassifierCV
+
+calibrated_nb = CalibratedClassifierCV(MultinomialNB(), cv=5, method=&quot;sigmoid&quot;)
+calibrated_nb.fit(X_train, y_train)
+proba = calibrated_nb.predict_proba(X_test)</code></pre><p>This fits a logistic regression on top of NB's raw scores using cross-validation. The resulting probabilities are much closer to the true class frequencies.</p><h3 id="common-gotchas">Common Gotchas</h3><ol type="1"><li><p><strong>Negative feature values.</strong> MultinomialNB requires non-negative features. If you have negative values (like TF-IDF with certain settings or standardized features), use GaussianNB instead, or shift the features to be positive.</p></li><li><p><strong>Zero variance features.</strong> GaussianNB divides by variance. If a feature has zero variance for a class (all values identical), the probability computation breaks. The code adds a small smoothing term (1e-9) to all variances to prevent this.</p></li><li><p><strong>Class imbalance.</strong> If 99% of emails are not-spam, the prior $P(\text{not-spam}) = 0.99$ is so strong that it overwhelms the likelihood evidence. You can set class priors manually or use class_prior parameter in sklearn.</p></li><li><p><strong>Feature scaling.</strong> MultinomialNB does not need scaling (it works on counts). GaussianNB does not need scaling either (it estimates per-feature statistics). This is an advantage over logistic regression and SVM, which are sensitive to feature scales.</p></li></ol><h2 id="ship-it">Ship It</h2><p>This lesson produces:</p><ul><li><code>outputs/skill-naive-bayes-chooser.md</code> -- a decision skill for picking the right NB variant</li><li><code>code/naive_bayes.py</code> -- MultinomialNB and GaussianNB from scratch, with sklearn comparison</li></ul><h3 id="when-naive-bayes-fails">When Naive Bayes Fails</h3><p>NB fails when the independence assumption causes incorrect rankings (not just incorrect probabilities). This happens when:</p><ol type="1"><li><p><strong>Strong feature interactions.</strong> If the class depends on the combination of two features but not either alone (XOR-like patterns), NB will miss it entirely. Each feature alone provides no evidence, and NB cannot combine them nonlinearly.</p></li><li><p><strong>Highly correlated features with opposing evidence.</strong> If feature A says "spam" and feature B says "not-spam", but A and B are perfectly correlated (they always agree in reality), NB will see conflicting evidence where there is none.</p></li><li><p><strong>Very large training sets.</strong> With enough data, discriminative models like logistic regression learn the true decision boundary and outperform NB. The independence assumption that helped with small data now holds the model back.</p></li></ol><p>In practice, these failure modes are rare for text classification. Text features are numerous, individually weak, and the independence assumption's errors tend to cancel out. For tabular data with few strongly correlated features, consider logistic regression or tree-based models first.</p><h2 id="exercises">Exercises</h2><ol type="1"><li><p><strong>Smoothing experiment.</strong> Train MultinomialNB on text data with alpha values of 0.01, 0.1, 1.0, 10.0, and 100.0. Plot accuracy vs alpha. Where does performance peak? Why does very high alpha hurt?</p></li><li><p><strong>Feature independence test.</strong> Take a real text dataset. Pick two words that are obviously correlated ("machine" and "learning"). Compute $P(\text{word}_1 \mid \text{class}) \cdot P(\text{word}_2 \mid \text{class})$ and compare to $P(\text{word}_1 \text{ AND } \text{word}_2 \mid \text{class})$. How wrong is the independence assumption? Does it affect classification accuracy?</p></li><li><p><strong>Bernoulli implementation.</strong> Extend the code with a BernoulliNB class. Convert bag-of-words to binary (present/absent) and compare accuracy against MultinomialNB on text data. When does Bernoulli win?</p></li><li><p><strong>NB vs Logistic Regression.</strong> Train both on text data. Start with 100 training samples and increase to 10,000. Plot accuracy vs training set size for both. At what point does Logistic Regression overtake Naive Bayes?</p></li><li><p><strong>Spam filter.</strong> Build a complete spam classifier: tokenize raw email text, build vocabulary, create bag-of-words features, train MultinomialNB, evaluate with precision and recall (not just accuracy -- why?).</p></li></ol><h2 id="key-terms">Key Terms</h2><table><thead><tr class="header"><th>Term</th><th>What people say</th><th>What it actually means</th></tr></thead><tbody><tr class="odd"><td>Naive Bayes</td><td>"Simple probabilistic classifier"</td><td>A classifier that applies Bayes' theorem with the assumption that features are conditionally independent given the class</td></tr><tr class="even"><td>Conditional independence</td><td>"Features don't affect each other"</td><td>$P(A, B \mid C) = P(A \mid C) \cdot P(B \mid C)$ -- knowing $B$ tells you nothing new about $A$ once you know $C$</td></tr><tr class="odd"><td>Laplace smoothing</td><td>"Add-one smoothing"</td><td>Adding a small count to every feature to prevent zero probabilities from dominating the prediction</td></tr><tr class="even"><td>Prior</td><td>"What you believed before seeing data"</td><td>$P(\text{class})$ -- the probability of each class before observing any features</td></tr><tr class="odd"><td>Likelihood</td><td>"How well the data fits"</td><td>$P(\text{features} \mid \text{class})$ -- the probability of observing these features if the class is known</td></tr><tr class="even"><td>Posterior</td><td>"What you believe after seeing data"</td><td>$P(\text{class} \mid \text{features})$ -- the updated probability of the class after observing the features</td></tr><tr class="odd"><td>Generative model</td><td>"Models how data is generated"</td><td>A model that learns $P(X \mid Y)$ and $P(Y)$, then uses Bayes' theorem to get $P(Y \mid X)$</td></tr><tr class="even"><td>Discriminative model</td><td>"Models the decision boundary"</td><td>A model that directly learns $P(Y \mid X)$ without modeling how $X$ is generated</td></tr><tr class="odd"><td>Log probability</td><td>"Avoid underflow"</td><td>Working with $\log P$ instead of $P$ to prevent the product of many small numbers from becoming zero in floating point</td></tr></tbody></table><h2 id="further-reading">Further Reading</h2><ul><li><a href="https://scikit-learn.org/stable/modules/naive_bayes.html">scikit-learn Naive Bayes docs</a> -- all three variants with mathematical details</li><li><a href="https://www.cs.cmu.edu/~knigam/papers/multinomial-aaaiws98.pdf">McCallum and Nigam, A Comparison of Event Models for Naive Bayes Text Classification (1998)</a> -- the classic comparison of Multinomial vs Bernoulli for text</li><li><a href="https://people.csail.mit.edu/jrennie/papers/icml03-nb.pdf">Rennie et al., Tackling the Poor Assumptions of Naive Bayes Text Classifiers (2003)</a> -- improvements to NB for text</li><li><a href="https://ai.stanford.edu/~ang/papers/nips01-discriminativegenerative.pdf">Ng and Jordan, On Discriminative vs. Generative Classifiers (2001)</a> -- proves NB converges faster than LR with less data</li></ul>
+</article><h2>Исходники Python</h2><details><summary>naive_bayes.py</summary><pre><code>import numpy as np
+
+
+class MultinomialNB:
+    def __init__(self, alpha=1.0):
+        self.alpha = alpha
+        self.classes_ = None
+        self.class_log_prior_ = None
+        self.feature_log_prob_ = None
+
+    def fit(self, X, y):
+        if np.any(X &lt; 0):
+            raise ValueError(&quot;MultinomialNB requires non-negative feature values&quot;)
+        self.classes_ = np.unique(y)
+        n_classes = len(self.classes_)
+        n_features = X.shape[1]
+
+        self.class_log_prior_ = np.zeros(n_classes)
+        self.feature_log_prob_ = np.zeros((n_classes, n_features))
+
+        for i, c in enumerate(self.classes_):
+            X_c = X[y == c]
+            self.class_log_prior_[i] = np.log(X_c.shape[0] / X.shape[0])
+            counts = X_c.sum(axis=0) + self.alpha
+            total = counts.sum()
+            self.feature_log_prob_[i] = np.log(counts / total)
+
+        return self
+
+    def predict_log_proba(self, X):
+        return X @ self.feature_log_prob_.T + self.class_log_prior_
+
+    def predict_proba(self, X):
+        log_proba = self.predict_log_proba(X)
+        log_proba -= log_proba.max(axis=1, keepdims=True)
+        proba = np.exp(log_proba)
+        proba /= proba.sum(axis=1, keepdims=True)
+        return proba
+
+    def predict(self, X):
+        log_proba = self.predict_log_proba(X)
+        return self.classes_[np.argmax(log_proba, axis=1)]
+
+    def score(self, X, y):
+        return np.mean(self.predict(X) == y)
+
+
+class GaussianNB:
+    def __init__(self, var_smoothing=1e-9):
+        self.var_smoothing = var_smoothing
+        self.classes_ = None
+        self.means_ = None
+        self.vars_ = None
+        self.priors_ = None
+
+    def fit(self, X, y):
+        self.classes_ = np.unique(y)
+        n_classes = len(self.classes_)
+        n_features = X.shape[1]
+
+        self.means_ = np.zeros((n_classes, n_features))
+        self.vars_ = np.zeros((n_classes, n_features))
+        self.priors_ = np.zeros(n_classes)
+
+        for i, c in enumerate(self.classes_):
+            X_c = X[y == c]
+            self.means_[i] = X_c.mean(axis=0)
+            self.vars_[i] = X_c.var(axis=0) + self.var_smoothing
+            self.priors_[i] = X_c.shape[0] / X.shape[0]
+
+        return self
+
+    def _log_likelihood(self, X):
+        n_classes = len(self.classes_)
+        n_samples = X.shape[0]
+        log_proba = np.zeros((n_samples, n_classes))
+
+        for i in range(n_classes):
+            diff = X - self.means_[i]
+            log_prob_features = (
+                -0.5 * np.log(2 * np.pi * self.vars_[i])
+                - 0.5 * (diff ** 2) / self.vars_[i]
+            )
+            log_proba[:, i] = log_prob_features.sum(axis=1) + np.log(self.priors_[i])
+
+        return log_proba
+
+    def predict(self, X):
+        log_proba = self._log_likelihood(X)
+        return self.classes_[np.argmax(log_proba, axis=1)]
+
+    def predict_proba(self, X):
+        log_proba = self._log_likelihood(X)
+        log_proba -= log_proba.max(axis=1, keepdims=True)
+        proba = np.exp(log_proba)
+        proba /= proba.sum(axis=1, keepdims=True)
+        return proba
+
+    def score(self, X, y):
+        return np.mean(self.predict(X) == y)
+
+
+def make_text_data(n_samples=1000, n_features=200, seed=42):
+    rng = np.random.RandomState(seed)
+
+    tech_words_weight = np.zeros(n_features)
+    tech_words_weight[:40] = rng.uniform(3, 10, 40)
+    tech_words_weight[40:80] = rng.uniform(0.5, 2, 40)
+    tech_words_weight[80:] = rng.uniform(0.1, 1, 120)
+
+    sports_words_weight = np.zeros(n_features)
+    sports_words_weight[:40] = rng.uniform(0.1, 1, 40)
+    sports_words_weight[40:80] = rng.uniform(0.5, 2, 40)
+    sports_words_weight[80:120] = rng.uniform(3, 10, 40)
+    sports_words_weight[120:] = rng.uniform(0.1, 1, 80)
+
+    n_tech = n_samples // 2
+    n_sports = n_samples - n_tech
+
+    X_tech = rng.poisson(tech_words_weight, (n_tech, n_features)).astype(float)
+    X_sports = rng.poisson(sports_words_weight, (n_sports, n_features)).astype(float)
+
+    X = np.vstack([X_tech, X_sports])
+    y = np.array([0] * n_tech + [1] * n_sports)
+
+    shuffle_idx = rng.permutation(n_samples)
+    return X[shuffle_idx], y[shuffle_idx]
+
+
+def make_continuous_data(n_samples=300, seed=42):
+    rng = np.random.RandomState(seed)
+    n_per_class = n_samples // 3
+
+    class_0 = rng.multivariate_normal(
+        [5.0, 3.4, 1.4, 0.2],
+        np.diag([0.12, 0.14, 0.03, 0.01]),
+        n_per_class,
+    )
+    class_1 = rng.multivariate_normal(
+        [5.9, 2.8, 4.3, 1.3],
+        np.diag([0.27, 0.10, 0.22, 0.04]),
+        n_per_class,
+    )
+    class_2 = rng.multivariate_normal(
+        [6.6, 3.0, 5.6, 2.0],
+        np.diag([0.40, 0.10, 0.30, 0.08]),
+        n_per_class,
+    )
+
+    X = np.vstack([class_0, class_1, class_2])
+    y = np.array([0] * n_per_class + [1] * n_per_class + [2] * n_per_class)
+
+    shuffle_idx = rng.permutation(len(y))
+    return X[shuffle_idx], y[shuffle_idx]
+
+
+def train_test_split(X, y, test_ratio=0.2, seed=42):
+    rng = np.random.RandomState(seed)
+    n = len(y)
+    idx = rng.permutation(n)
+    split = int(n * (1 - test_ratio))
+    train_idx, test_idx = idx[:split], idx[split:]
+    return X[train_idx], X[test_idx], y[train_idx], y[test_idx]
+
+
+def accuracy(y_true, y_pred):
+    return np.mean(y_true == y_pred)
+
+
+def print_separator(title):
+    print(f&quot;\n{&#x27;=&#x27; * 60}&quot;)
+    print(f&quot;  {title}&quot;)
+    print(f&quot;{&#x27;=&#x27; * 60}\n&quot;)
+
+
+def demo_multinomial():
+    print_separator(&quot;MULTINOMIAL NAIVE BAYES -- TEXT CLASSIFICATION&quot;)
+
+    X, y = make_text_data(n_samples=1200, n_features=200, seed=42)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_ratio=0.25, seed=42)
+
+    print(f&quot;Training samples: {X_train.shape[0]}&quot;)
+    print(f&quot;Test samples:     {X_test.shape[0]}&quot;)
+    print(f&quot;Features (words): {X_train.shape[1]}&quot;)
+    print(f&quot;Classes:          tech (0), sports (1)&quot;)
+    print()
+
+    mnb = MultinomialNB(alpha=1.0)
+    mnb.fit(X_train, y_train)
+
+    train_acc = mnb.score(X_train, y_train)
+    test_acc = mnb.score(X_test, y_test)
+    print(f&quot;From-scratch MultinomialNB:&quot;)
+    print(f&quot;  Train accuracy: {train_acc:.4f}&quot;)
+    print(f&quot;  Test accuracy:  {test_acc:.4f}&quot;)
+
+    proba = mnb.predict_proba(X_test[:5])
+    print(f&quot;\nPredicted probabilities (first 5 samples):&quot;)
+    for i in range(5):
+        print(f&quot;  Sample {i}: P(tech)={proba[i, 0]:.4f}, P(sports)={proba[i, 1]:.4f} -&gt; {&#x27;tech&#x27; if proba[i, 0] &gt; proba[i, 1] else &#x27;sports&#x27;}&quot;)
+
+    print(f&quot;\nSmoothing (alpha) comparison:&quot;)
+    for alpha in [0.01, 0.1, 1.0, 5.0, 10.0]:
+        model = MultinomialNB(alpha=alpha)
+        model.fit(X_train, y_train)
+        acc = model.score(X_test, y_test)
+        print(f&quot;  alpha={alpha:5.2f} -&gt; test accuracy: {acc:.4f}&quot;)
+
+
+def demo_gaussian():
+    print_separator(&quot;GAUSSIAN NAIVE BAYES -- CONTINUOUS FEATURES&quot;)
+
+    X, y = make_continuous_data(n_samples=450, seed=42)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_ratio=0.25, seed=42)
+
+    print(f&quot;Training samples: {X_train.shape[0]}&quot;)
+    print(f&quot;Test samples:     {X_test.shape[0]}&quot;)
+    print(f&quot;Features:         {X_train.shape[1]}&quot;)
+    print(f&quot;Classes:          0, 1, 2 (Iris-like)&quot;)
+    print()
+
+    gnb = GaussianNB()
+    gnb.fit(X_train, y_train)
+
+    train_acc = gnb.score(X_train, y_train)
+    test_acc = gnb.score(X_test, y_test)
+    print(f&quot;From-scratch GaussianNB:&quot;)
+    print(f&quot;  Train accuracy: {train_acc:.4f}&quot;)
+    print(f&quot;  Test accuracy:  {test_acc:.4f}&quot;)
+
+    print(f&quot;\nLearned parameters:&quot;)
+    for i, c in enumerate(gnb.classes_):
+        print(f&quot;  Class {c}:&quot;)
+        print(f&quot;    Means: {gnb.means_[i].round(3)}&quot;)
+        print(f&quot;    Vars:  {gnb.vars_[i].round(4)}&quot;)
+        print(f&quot;    Prior: {gnb.priors_[i]:.3f}&quot;)
+
+    proba = gnb.predict_proba(X_test[:5])
+    print(f&quot;\nPredicted probabilities (first 5 samples):&quot;)
+    for i in range(5):
+        pred = gnb.classes_[np.argmax(proba[i])]
+        probs_str = &quot;, &quot;.join(f&quot;P({c})={proba[i, j]:.4f}&quot; for j, c in enumerate(gnb.classes_))
+        print(f&quot;  Sample {i}: {probs_str} -&gt; class {pred}&quot;)
+
+
+def demo_comparison():
+    print_separator(&quot;COMPARISON: MULTINOMIAL vs GAUSSIAN&quot;)
+
+    print(&quot;Task 1: Text data (bag-of-words counts)&quot;)
+    X, y = make_text_data(n_samples=1000, seed=99)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, seed=99)
+
+    mnb = MultinomialNB(alpha=1.0)
+    mnb.fit(X_train, y_train)
+    mnb_acc = mnb.score(X_test, y_test)
+
+    gnb = GaussianNB()
+    gnb.fit(X_train, y_train)
+    gnb_acc = gnb.score(X_test, y_test)
+
+    print(f&quot;  MultinomialNB: {mnb_acc:.4f}&quot;)
+    print(f&quot;  GaussianNB:    {gnb_acc:.4f}&quot;)
+    print(f&quot;  Winner: {&#x27;MultinomialNB&#x27; if mnb_acc &gt;= gnb_acc else &#x27;GaussianNB&#x27;}&quot;)
+
+    print(f&quot;\nTask 2: Continuous features (Iris-like)&quot;)
+    X, y = make_continuous_data(n_samples=450, seed=99)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, seed=99)
+
+    X_train_pos = X_train - X_train.min(axis=0) + 0.01
+    X_test_pos = X_test - X_train.min(axis=0) + 0.01
+
+    mnb2 = MultinomialNB(alpha=1.0)
+    mnb2.fit(X_train_pos, y_train)
+    mnb_acc2 = mnb2.score(X_test_pos, y_test)
+
+    gnb2 = GaussianNB()
+    gnb2.fit(X_train, y_train)
+    gnb_acc2 = gnb2.score(X_test, y_test)
+
+    print(f&quot;  MultinomialNB: {mnb_acc2:.4f} (shifted to positive)&quot;)
+    print(f&quot;  GaussianNB:    {gnb_acc2:.4f}&quot;)
+    print(f&quot;  Winner: {&#x27;MultinomialNB&#x27; if mnb_acc2 &gt;= gnb_acc2 else &#x27;GaussianNB&#x27;}&quot;)
+
+
+def demo_training_size():
+    print_separator(&quot;NAIVE BAYES vs TRAINING SET SIZE&quot;)
+
+    X_full, y_full = make_text_data(n_samples=2000, n_features=200, seed=42)
+    X_test_full = X_full[1600:]
+    y_test_full = y_full[1600:]
+
+    print(f&quot;{&#x27;Train Size&#x27;:&gt;12} {&#x27;Accuracy&#x27;:&gt;10}&quot;)
+    print(f&quot;{&#x27;-&#x27; * 24}&quot;)
+
+    for n_train in [20, 50, 100, 200, 500, 1000, 1600]:
+        X_train = X_full[:n_train]
+        y_train = y_full[:n_train]
+
+        mnb = MultinomialNB(alpha=1.0)
+        mnb.fit(X_train, y_train)
+        acc = mnb.score(X_test_full, y_test_full)
+        print(f&quot;{n_train:&gt;12} {acc:&gt;10.4f}&quot;)
+
+
+def demo_confusion_matrix():
+    print_separator(&quot;CONFUSION MATRIX AND PER-CLASS METRICS&quot;)
+
+    X, y = make_text_data(n_samples=800, seed=42)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, seed=42)
+
+    mnb = MultinomialNB(alpha=1.0)
+    mnb.fit(X_train, y_train)
+    y_pred = mnb.predict(X_test)
+
+    classes = np.unique(y_test)
+    n_classes = len(classes)
+    cm = np.zeros((n_classes, n_classes), dtype=int)
+    for true, pred in zip(y_test, y_pred):
+        cm[int(true), int(pred)] += 1
+
+    class_names = [&quot;tech&quot;, &quot;sports&quot;]
+    print(&quot;Confusion Matrix:&quot;)
+    print(f&quot;{&#x27;&#x27;:&gt;12} {&#x27;Pred tech&#x27;:&gt;12} {&#x27;Pred sports&#x27;:&gt;12}&quot;)
+    for i, name in enumerate(class_names):
+        row = &quot;&quot;.join(f&quot;{cm[i, j]:&gt;12}&quot; for j in range(n_classes))
+        print(f&quot;{&#x27;True &#x27; + name:&gt;12}{row}&quot;)
+
+    print(f&quot;\nPer-class metrics:&quot;)
+    for i, name in enumerate(class_names):
+        tp = cm[i, i]
+        fp = cm[:, i].sum() - tp
+        fn = cm[i, :].sum() - tp
+        precision = tp / (tp + fp) if (tp + fp) &gt; 0 else 0
+        recall = tp / (tp + fn) if (tp + fn) &gt; 0 else 0
+        f1 = 2 * precision * recall / (precision + recall) if (precision + recall) &gt; 0 else 0
+        print(f&quot;  {name:&gt;8}: precision={precision:.4f}, recall={recall:.4f}, f1={f1:.4f}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    demo_multinomial()
+    demo_gaussian()
+    demo_comparison()
+    demo_training_size()
+    demo_confusion_matrix()
+</code></pre></details><details><summary>Автор и лицензия MIT</summary><pre>MIT License
+
+Copyright (c) 2026 Rohit Ghumare
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details></main></html>

@@ -1,0 +1,20 @@
+.mm-lab h2 { margin: 0 0 .6rem; }
+.mm-lab p { line-height: 1.55; }
+.mm-settings, .mm-ctc { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; margin: .75rem 0; }
+.mm-settings label, .mm-ctc label { display: grid; gap: .3rem; font-size: .9rem; }
+.mm-settings :is(input,select), .mm-ctc select { font: inherit; padding: .4rem; color: var(--ink); background: var(--field); border: 1px solid var(--field-line); border-radius: 7px; }
+.mm-settings input[type=number] { width: 6rem; }
+.mm-wide { flex-basis: 100%; min-width: 0; }
+.mm-lab audio, .math-experiment audio { max-width: 100%; width: 100%; }
+.mm-lab figure { margin: .8rem 0 1.25rem; }
+.mm-lab figcaption { color: var(--sub); font-size: .85rem; }
+.mm-spec, .mm-harmonics { width: 100%; display: block; height: 140px; background: #211b31; border-radius: 6px; }
+.mm-spec { image-rendering: pixelated; }
+.mm-gallery > div { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: .65rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.mm-gallery canvas { image-rendering: pixelated; width: 44px; height: 44px; border-radius: 5px; }
+.mm-gallery small { display: block; color: var(--sub); }
+.mm-gallery b { font-variant-numeric: tabular-nums; }
+.mm-document { border-collapse: collapse; width: min(100%, 420px); margin: 1rem 0; }
+.mm-document :is(td,th) { border: 1px solid var(--line); padding: .55rem; text-align: center; }
+.mm-document caption { color: var(--sub); margin-bottom: .5rem; text-align: left; }
+.mm-evidence { background: var(--lilac); outline: 2px solid var(--purple); outline-offset: -2px; font-weight: 700; }

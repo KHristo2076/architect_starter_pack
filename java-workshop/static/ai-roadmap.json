@@ -1,0 +1,140 @@
+{
+  "stages": [
+    {
+      "id": "ai-foundations",
+      "title": "Фундамент инженера",
+      "description": "База по программированию, математике и данным, на которую опираются все следующие курсы.",
+      "courses": [
+        {
+          "id": "ai-python-tooling",
+          "title": "Python и инженерная среда для AI",
+          "description": "Python, Git, терминал, виртуальные окружения, Jupyter, Docker, работа с API и отладка экспериментов.",
+          "source": "OSSU Computer Science · AI Engineering, фаза 0"
+        },
+        {
+          "id": "ai-math",
+          "title": "Математика для машинного обучения",
+          "description": "Линейная алгебра, математический анализ, вероятность, статистика, оптимизация и численная устойчивость через код.",
+          "source": "OSSU Data Science · AI Engineering, фаза 1"
+        },
+        {
+          "id": "ai-data-ml",
+          "title": "Данные и классическое машинное обучение",
+          "description": "Подготовка данных, SQL, признаки, регрессия, классификация, деревья, кластеризация, метрики и воспроизводимые ML-конвейеры.",
+          "source": "OSSU Data Science · AI Engineering, фаза 2"
+        }
+      ]
+    },
+    {
+      "id": "ai-models",
+      "title": "Модели и архитектуры",
+      "description": "Строим ключевые модели своими руками, чтобы понимать их обучение, ограничения и причины ошибок.",
+      "courses": [
+        {
+          "id": "neural-networks",
+          "title": "Нейросети с нуля",
+          "description": "Перцептрон, прямой и обратный проход, функции активации и потерь, оптимизаторы, регуляризация и собственный мини-фреймворк.",
+          "source": "AI Engineering, фаза 3"
+        },
+        {
+          "id": "nlp-transformers",
+          "title": "NLP и Transformers",
+          "description": "Токенизация, эмбеддинги, attention, BERT, GPT, позиционные кодировки и сборка Transformer без готового высокоуровневого блока.",
+          "source": "AI Engineering, фазы 5 и 7"
+        },
+        {
+          "id": "llm-training",
+          "title": "LLM: обучение и адаптация",
+          "description": "Предобучение мини-GPT, SFT, RLHF и DPO, оценка качества, квантование и оптимизация inference.",
+          "source": "AI Engineering, фазы 9 и 10"
+        },
+        {
+          "id": "vision-generative",
+          "title": "Компьютерное зрение и генеративные модели",
+          "description": "CNN и ViT, детекция и сегментация, VAE, GAN, diffusion-модели и генерация изображений, видео и 3D.",
+          "source": "AI Engineering, фазы 4 и 8"
+        },
+        {
+          "id": "multimodal-audio",
+          "title": "Мультимодальные и голосовые системы",
+          "description": "ASR и TTS, vision-language модели, понимание документов, мультимодальный RAG и системы, соединяющие текст, изображение и звук.",
+          "source": "AI Engineering, фазы 6 и 12"
+        }
+      ]
+    },
+    {
+      "id": "ai-applications",
+      "title": "AI-приложения и агенты",
+      "description": "Переходим от моделей к работающим продуктам, инструментам и управляемым агентным системам.",
+      "courses": [
+        {
+          "id": "llm-rag",
+          "title": "LLM-приложения и RAG",
+          "description": "Промптинг, структурированные ответы, контекст, embeddings, retrieval, reranking, оценка ответов, guardrails и стоимость запросов.",
+          "source": "AI Engineering, фаза 11"
+        },
+        {
+          "id": "agent-harness",
+          "title": "AI-агенты и Agent Harness",
+          "description": "Agent loop, инструменты, планирование, память, сжатие контекста, разрешения, hooks, фоновые задачи и критерии остановки.",
+          "source": "AI Engineering, фаза 14 · Learn Claude Code, s01–s17"
+        },
+        {
+          "id": "claude-code",
+          "title": "Claude Code и Agentic Engineering",
+          "description": "CLAUDE.md и rules, команды, сабагенты, навыки, hooks, настройки, Git worktrees и цикл Research → Plan → Execute → Review → Ship.",
+          "source": "Claude Code Best Practice · Learn Claude Code"
+        },
+        {
+          "id": "mcp-skills",
+          "title": "MCP, инструменты и Agent Skills",
+          "description": "Function calling, схемы инструментов, MCP client и server, транспорты и безопасность, progressive disclosure, упаковка и оценка навыков.",
+          "source": "AI Engineering, фаза 13 · Learn Claude Code · Claude Code Best Practice"
+        },
+        {
+          "id": "multi-agent",
+          "title": "Мультиагентные и автономные системы",
+          "description": "Команды агентов, протоколы координации, общая память, длительные задачи, лимиты действий, контроль человеком и разбор сбоев.",
+          "source": "AI Engineering, фазы 15 и 16 · Learn Claude Code, s13"
+        }
+      ]
+    },
+    {
+      "id": "ai-production",
+      "title": "Production и итоговый проект",
+      "description": "Доводим AI-систему до наблюдаемого, проверяемого и безопасного сервиса и защищаем результат проектом.",
+      "courses": [
+        {
+          "id": "ai-production-safety",
+          "title": "AI Production, оценка и безопасность",
+          "description": "Serving, latency и стоимость, observability, постепенные релизы, SRE, FinOps, защита данных, red teaming и требования регуляторов.",
+          "source": "AI Engineering, фазы 17 и 18 · OSSU Core Security и Ethics"
+        },
+        {
+          "id": "ai-capstone",
+          "title": "Итоговый проект AI-инженера",
+          "description": "Собственный AI-продукт: постановка задачи, прототип, набор оценок, развёртывание, анализ ошибок и защита инженерных решений.",
+          "source": "AI Engineering, фаза 19 · OSSU Final Project"
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "title": "OSSU · Computer Science и Data Science",
+      "url": "https://github.com/ossu"
+    },
+    {
+      "title": "AI Engineering from Scratch",
+      "url": "https://github.com/rohitg00/ai-engineering-from-scratch"
+    },
+    {
+      "title": "Learn Claude Code",
+      "url": "https://github.com/shareAI-lab/learn-claude-code"
+    },
+    {
+      "title": "Claude Code Best Practice",
+      "url": "https://github.com/shanraisshan/claude-code-best-practice"
+    }
+  ]
+}

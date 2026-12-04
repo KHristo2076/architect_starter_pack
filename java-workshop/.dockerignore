@@ -11,3 +11,10 @@
 
 !spring-lab/
 !spring-lab/pom.xml
+
+!static/
+!static/ai-python/
+!static/ai-python/events.csv
+!static/ai-python/events.jsonl
+!static/ai-python/check_workbench.py
+!backend/ai-exercises.json

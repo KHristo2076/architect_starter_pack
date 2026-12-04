@@ -1,0 +1,9 @@
+.source-reader { max-width: 86ch; margin: 0 auto; padding: 1.5rem clamp(1rem,3vw,2.5rem) 4rem; line-height: 1.65; overflow-wrap: anywhere; }
+.source-reader nav { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0 0 2rem; }
+.source-reader a { color: var(--deep); text-decoration: underline; }
+.source-reader pre { padding: 1rem; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; overflow: auto; }
+.source-reader details { margin: 1rem 0; }
+.source-reader summary { cursor: pointer; color: var(--deep); }
+.source-reader table { display: block; overflow-x: auto; }
+.source-reader td,.source-reader th { padding: .35rem; }
+.source-reader li { margin: .35rem 0; }

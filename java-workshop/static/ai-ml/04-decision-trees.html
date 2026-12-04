@@ -1,0 +1,902 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="theme-color" content="#f8f8fb"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Decision Trees and Random Forests · ML Fundamentals</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ai-ml/reader.css"><script src="/theme.js"></script><main class="source-reader"><nav><a href="/#ai-course/ai-data-ml">Вернуться к курсу</a><a href="/ai-ml/index.html">Оглавление Phase 2</a><button class="btn secondary" id="theme-toggle" type="button" aria-pressed="false">Тёмная тема</button></nav><article lang="en"><h1 id="decision-trees-and-random-forests">Decision Trees and Random Forests</h1><blockquote><p>A decision tree is just a flowchart. But a forest of them is one of the most powerful tools in ML.</p></blockquote><p><strong>Type:</strong> Build <strong>Languages:</strong> Python, TypeScript <strong>Prerequisites:</strong> Phase 1 (Lessons 09 Information Theory, 06 Probability) <strong>Time:</strong> ~90 minutes</p><h2 id="learning-objectives">Learning Objectives</h2><ul><li>Implement Gini impurity, entropy, and information gain calculations to find optimal decision tree splits</li><li>Build a decision tree classifier from scratch with pre-pruning controls (max depth, min samples)</li><li>Construct a random forest using bootstrap sampling and feature randomization, and explain why it reduces variance</li><li>Compare MDI feature importance with permutation importance and identify when MDI is biased</li></ul><h2 id="the-problem">The Problem</h2><p>You have tabular data. Rows are samples, columns are features, and there is a target column you want to predict. You could throw a neural network at it. But for tabular data, tree-based models (decision trees, random forests, gradient boosted trees) consistently outperform deep learning. Kaggle competitions on structured data are dominated by XGBoost and LightGBM, not transformers.</p><p>Why? Trees handle mixed feature types (numeric and categorical) without preprocessing. They handle nonlinear relationships without feature engineering. They are interpretable: you can look at the tree and see exactly why a prediction was made. And random forests, which average many trees, are highly resistant to overfitting on moderate-sized datasets.</p><p>This lesson builds decision trees from scratch using recursive splitting, then builds a random forest on top. You will implement the math behind split criteria (Gini impurity, entropy, information gain) and understand why an ensemble of weak learners becomes a strong one.</p><h2 id="the-concept">The Concept</h2><h3 id="what-a-decision-tree-does">What a decision tree does</h3><p>A decision tree partitions the feature space into rectangular regions by asking a sequence of yes/no questions.</p><pre class="mermaid"><code>graph TD
+    A[&quot;Age &lt; 30?&quot;] --&gt;|Yes| B[&quot;Income &gt; 50k?&quot;]
+    A --&gt;|No| C[&quot;Credit Score &gt; 700?&quot;]
+    B --&gt;|Yes| D[&quot;Approve&quot;]
+    B --&gt;|No| E[&quot;Deny&quot;]
+    C --&gt;|Yes| F[&quot;Approve&quot;]
+    C --&gt;|No| G[&quot;Deny&quot;]</code></pre><p>Each internal node tests a feature against a threshold. Each leaf node makes a prediction. To classify a new data point, you start at the root and follow the branches until you reach a leaf.</p><p>The tree is built top-down by choosing, at each node, the feature and threshold that best separate the data. "Best" is defined by a split criterion.</p><h3 id="split-criteria-measuring-impurity">Split criteria: measuring impurity</h3><p>At each node, we have a set of samples. We want to split them so that the resulting child nodes are as "pure" as possible, meaning each child contains mostly one class.</p><p><strong>Gini impurity</strong> measures the probability that a randomly chosen sample would be misclassified if it were labeled according to the class distribution at that node.</p><pre class="math"><code>\text{Gini}(S) = 1 - \sum_k p_k^2 \quad \text{where } p_k \text{ is the proportion of class } k \text{ in set } S.</code></pre><p>For a pure node (all one class), Gini = 0. For a binary split with 50/50 classes, Gini = 0.5. Lower is better.</p><pre><code>Example: 6 cats, 4 dogs
+
+Gini = 1 - (0.6^2 + 0.4^2) = 1 - (0.36 + 0.16) = 0.48</code></pre><p><strong>Entropy</strong> measures the information content (disorder) in a node. Covered in Phase 1 Lesson 09.</p><pre class="math"><code>\text{Entropy}(S) = -\sum_k p_k \log_2(p_k)</code></pre><p>For a pure node, entropy = 0. For a 50/50 binary split, entropy = 1.0. Lower is better.</p><pre><code>Example: 6 cats, 4 dogs
+
+Entropy = -(0.6 * log2(0.6) + 0.4 * log2(0.4))
+        = -(0.6 * -0.737 + 0.4 * -1.322)
+        = 0.442 + 0.529
+        = 0.971 bits</code></pre><p><strong>Information gain</strong> is the reduction in impurity (entropy or Gini) after a split.</p><pre class="math"><code>\begin{aligned}
+&amp; IG(S, \text{feature}, \text{threshold}) = \text{Impurity}(S) - \text{weighted\_avg}(\text{Impurity}(S_{\text{left}}), \text{Impurity}(S_{\text{right}})) \\[4pt]
+&amp; \text{where the weights are the proportions of samples in each child.}
+\end{aligned}</code></pre><p>The greedy algorithm at each node: try every feature and every possible threshold. Pick the (feature, threshold) pair that maximizes information gain.</p><h3 id="how-splitting-works">How splitting works</h3><p>For a dataset with $n$ features and $m$ samples at the current node:</p><ol type="1"><li>For each feature $j$ ($j = 1$ to $n$):<ul><li>Sort the samples by feature $j$</li><li>Try every midpoint between consecutive distinct values as a threshold</li><li>Compute the information gain for each threshold</li></ul></li><li>Select the feature and threshold with the highest information gain</li><li>Split the data into left (feature &lt;= threshold) and right (feature &gt; threshold)</li><li>Recurse on each child</li></ol><p>This greedy approach does not guarantee the globally optimal tree. Finding the optimal tree is NP-hard. But greedy splitting works well in practice.</p><h3 id="stopping-conditions">Stopping conditions</h3><p>Without stopping conditions, the tree grows until every leaf is pure or no split can separate its samples, often down to a single sample per leaf. This perfectly memorizes the training data and generalizes terribly.</p><p><strong>Pre-pruning</strong> stops the tree before it fully grows:</p><ul><li>Maximum depth: stop splitting when the tree reaches a set depth</li><li>Minimum samples per leaf: stop if a node has fewer than $k$ samples</li><li>Minimum information gain: stop if the best split improves impurity by less than a threshold</li><li>Maximum leaf nodes: limit the total number of leaves</li></ul><p><strong>Post-pruning</strong> grows the full tree, then trims it back:</p><ul><li>Cost-complexity pruning (used by scikit-learn): adds a penalty proportional to the number of leaves. Increase the penalty to get smaller trees</li><li>Reduced error pruning: remove a subtree if the validation error does not increase</li></ul><p>Pre-pruning is simpler and faster. Post-pruning often produces better trees because it does not prematurely stop splits that might lead to useful further splits.</p><h3 id="decision-trees-for-regression">Decision trees for regression</h3><p>For regression, the leaf prediction is the mean of the target values in that leaf. The split criterion changes too:</p><p><strong>Variance reduction</strong> replaces information gain:</p><pre class="math"><code>VR(S, \text{feature}, \text{threshold}) = \text{Var}(S) - \text{weighted\_avg}(\text{Var}(S_{\text{left}}), \text{Var}(S_{\text{right}}))</code></pre><p>Pick the split that reduces variance the most. The tree partitions the input space into regions, and predicts a constant (the mean) in each region.</p><h3 id="random-forests-the-power-of-ensembles">Random forests: the power of ensembles</h3><p>A single decision tree is high variance. Small changes in the data can produce completely different trees. Random forests fix this by averaging many trees.</p><pre class="mermaid"><code>graph TD
+    D[&quot;Training Data&quot;] --&gt; B1[&quot;Bootstrap Sample 1&quot;]
+    D --&gt; B2[&quot;Bootstrap Sample 2&quot;]
+    D --&gt; B3[&quot;Bootstrap Sample 3&quot;]
+    D --&gt; BN[&quot;Bootstrap Sample N&quot;]
+    B1 --&gt; T1[&quot;Tree 1&lt;br&gt;(random feature subset)&quot;]
+    B2 --&gt; T2[&quot;Tree 2&lt;br&gt;(random feature subset)&quot;]
+    B3 --&gt; T3[&quot;Tree 3&lt;br&gt;(random feature subset)&quot;]
+    BN --&gt; TN[&quot;Tree N&lt;br&gt;(random feature subset)&quot;]
+    T1 --&gt; V[&quot;Aggregate Predictions&lt;br&gt;(majority vote or average)&quot;]
+    T2 --&gt; V
+    T3 --&gt; V
+    TN --&gt; V</code></pre><p>Two sources of randomness make the trees diverse:</p><p><strong>Bagging (bootstrap aggregating):</strong> Each tree is trained on a bootstrap sample, a random sample with replacement from the training data. About 63% of the original samples appear in each bootstrap (the rest are out-of-bag samples that can be used for validation).</p><p><strong>Feature randomization:</strong> At each split, only a random subset of features is considered. For classification, the default is $\sqrt{n_{\text{features}}}$. For regression, $n_{\text{features}}/3$. This prevents all trees from splitting on the same dominant feature.</p><p>The key insight: averaging many decorrelated trees reduces variance without increasing bias. Each individual tree may be mediocre. The ensemble is strong.</p><h3 id="feature-importance">Feature importance</h3><p>Random forests naturally provide feature importance scores. The most common method:</p><p><strong>Mean Decrease in Impurity (MDI):</strong> For each feature, sum the total reduction in impurity across all trees and all nodes where that feature is used. Features that produce bigger impurity reductions at earlier splits are more important.</p><pre class="math"><code>\text{importance}(\text{feature}_j) = \sum_{\text{nodes where feature}_j \text{ is used}} \frac{n_{\text{samples at node}}}{n_{\text{total samples}}} \cdot \text{impurity\_decrease}</code></pre><p>This is fast (computed during training) but biased toward high-cardinality features and features with many possible split points.</p><p><strong>Permutation importance</strong> is the alternative: shuffle one feature's values and measure how much the model's accuracy drops. More reliable but slower.</p><h3 id="when-trees-beat-neural-networks">When trees beat neural networks</h3><p>Trees and forests dominate neural networks on tabular data. Several reasons:</p><table><thead><tr class="header"><th>Factor</th><th>Trees</th><th>Neural networks</th></tr></thead><tbody><tr class="odd"><td>Mixed types (numeric + categorical)</td><td>Native support</td><td>Need encoding</td></tr><tr class="even"><td>Small datasets (&lt; 10k rows)</td><td>Work well</td><td>Overfit</td></tr><tr class="odd"><td>Feature interactions</td><td>Found by splitting</td><td>Need architecture design</td></tr><tr class="even"><td>Interpretability</td><td>Full transparency</td><td>Black box</td></tr><tr class="odd"><td>Training time</td><td>Minutes</td><td>Hours</td></tr><tr class="even"><td>Hyperparameter sensitivity</td><td>Low</td><td>High</td></tr></tbody></table><p>Neural networks win when the data has spatial or sequential structure (images, text, audio). For flat tables of features, trees are the default.</p><pre class="figure"><code>decision-tree-depth</code></pre><h2 id="build-it">Build It</h2><h3 id="step-1-gini-impurity-and-entropy">Step 1: Gini impurity and entropy</h3><p>Build both split criteria from scratch and verify they agree on which splits are good.</p><pre class="python"><code>import math
+
+def gini_impurity(labels):
+    n = len(labels)
+    if n == 0:
+        return 0.0
+    counts = {}
+    for label in labels:
+        counts[label] = counts.get(label, 0) + 1
+    return 1.0 - sum((c / n) ** 2 for c in counts.values())
+
+def entropy(labels):
+    n = len(labels)
+    if n == 0:
+        return 0.0
+    counts = {}
+    for label in labels:
+        counts[label] = counts.get(label, 0) + 1
+    return -sum(
+        (c / n) * math.log2(c / n) for c in counts.values() if c &gt; 0
+    )</code></pre><h3 id="step-2-find-the-best-split">Step 2: Find the best split</h3><p>Try every feature and every threshold. Return the one with the highest information gain.</p><pre class="python"><code>def information_gain(parent_labels, left_labels, right_labels, criterion=&quot;gini&quot;):
+    measure = gini_impurity if criterion == &quot;gini&quot; else entropy
+    n = len(parent_labels)
+    n_left = len(left_labels)
+    n_right = len(right_labels)
+    if n_left == 0 or n_right == 0:
+        return 0.0
+    parent_impurity = measure(parent_labels)
+    child_impurity = (
+        (n_left / n) * measure(left_labels) +
+        (n_right / n) * measure(right_labels)
+    )
+    return parent_impurity - child_impurity</code></pre><h3 id="step-3-build-the-decisiontree-class">Step 3: Build the DecisionTree class</h3><p>Recursive splitting, prediction, and feature importance tracking. <code>_build</code> is the heart of the tree: it stops when a node is pure or hits a pre-pruning limit, otherwise it takes the best split and recurses into both children.</p><pre class="python"><code>import random
+
+class DecisionTree:
+    def __init__(self, max_depth=None, min_samples_split=2,
+                 min_samples_leaf=1, criterion=&quot;gini&quot;,
+                 max_features=None):
+        self.max_depth = max_depth
+        self.min_samples_split = min_samples_split
+        self.min_samples_leaf = min_samples_leaf
+        self.criterion = criterion
+        self.max_features = max_features
+        self.tree = None
+        self.feature_importances_ = None
+
+    def fit(self, X, y):
+        self.n_features = len(X[0])
+        self.feature_importances_ = [0.0] * self.n_features
+        self.n_samples = len(X)
+        self.tree = self._build(X, y, depth=0)
+        total = sum(self.feature_importances_)
+        if total &gt; 0:
+            self.feature_importances_ = [
+                fi / total for fi in self.feature_importances_
+            ]
+
+    def predict(self, X):
+        return [self._predict_one(x, self.tree) for x in X]
+
+    def _build(self, X, y, depth):
+        if len(set(y)) == 1:
+            return {&quot;leaf&quot;: True, &quot;value&quot;: y[0]}
+
+        if self.max_depth is not None and depth &gt;= self.max_depth:
+            return self._make_leaf(y)
+
+        if len(y) &lt; self.min_samples_split:
+            return self._make_leaf(y)
+
+        best_feature, best_threshold, best_gain = self._best_split(X, y)
+
+        if best_feature is None or best_gain &lt;= 0:
+            return self._make_leaf(y)
+
+        left_X, left_y, right_X, right_y = self._split_data(
+            X, y, best_feature, best_threshold
+        )
+
+        if len(left_y) &lt; self.min_samples_leaf or len(right_y) &lt; self.min_samples_leaf:
+            return self._make_leaf(y)
+
+        weight = len(y) / self.n_samples
+        self.feature_importances_[best_feature] += weight * best_gain
+
+        return {
+            &quot;leaf&quot;: False,
+            &quot;feature&quot;: best_feature,
+            &quot;threshold&quot;: best_threshold,
+            &quot;left&quot;: self._build(left_X, left_y, depth + 1),
+            &quot;right&quot;: self._build(right_X, right_y, depth + 1),
+        }
+
+    def _make_leaf(self, y):
+        counts = {}
+        for label in y:
+            counts[label] = counts.get(label, 0) + 1
+        return {&quot;leaf&quot;: True, &quot;value&quot;: max(counts, key=counts.get)}
+
+    def _best_split(self, X, y):
+        best_feature = None
+        best_threshold = None
+        best_gain = -1.0
+
+        if self.max_features == &quot;sqrt&quot;:
+            k = max(1, int(math.sqrt(self.n_features)))
+            feature_indices = random.sample(range(self.n_features), k)
+        elif isinstance(self.max_features, int):
+            if self.max_features &lt; 1:
+                raise ValueError(&quot;max_features must be at least 1 when given as an integer&quot;)
+            k = min(self.max_features, self.n_features)
+            feature_indices = random.sample(range(self.n_features), k)
+        else:
+            feature_indices = list(range(self.n_features))
+
+        for feature_idx in feature_indices:
+            values = sorted(set(X[i][feature_idx] for i in range(len(X))))
+            if len(values) &lt;= 1:
+                continue
+
+            for i in range(len(values) - 1):
+                threshold = (values[i] + values[i + 1]) / 2.0
+                left_y = [y[j] for j in range(len(X)) if X[j][feature_idx] &lt;= threshold]
+                right_y = [y[j] for j in range(len(X)) if X[j][feature_idx] &gt; threshold]
+
+                if len(left_y) &lt; self.min_samples_leaf or len(right_y) &lt; self.min_samples_leaf:
+                    continue
+
+                gain = information_gain(y, left_y, right_y, self.criterion)
+                if gain &gt; best_gain:
+                    best_gain = gain
+                    best_feature = feature_idx
+                    best_threshold = threshold
+
+        return best_feature, best_threshold, best_gain
+
+    def _split_data(self, X, y, feature, threshold):
+        left_X, left_y, right_X, right_y = [], [], [], []
+        for i in range(len(X)):
+            if X[i][feature] &lt;= threshold:
+                left_X.append(X[i])
+                left_y.append(y[i])
+            else:
+                right_X.append(X[i])
+                right_y.append(y[i])
+        return left_X, left_y, right_X, right_y
+
+    def _predict_one(self, x, node):
+        if node[&quot;leaf&quot;]:
+            return node[&quot;value&quot;]
+        if x[node[&quot;feature&quot;]] &lt;= node[&quot;threshold&quot;]:
+            return self._predict_one(x, node[&quot;left&quot;])
+        return self._predict_one(x, node[&quot;right&quot;])</code></pre><h3 id="step-4-build-the-randomforest-class">Step 4: Build the RandomForest class</h3><p>Bootstrap sampling, feature randomization, and majority voting.</p><pre class="python"><code>class RandomForest:
+    def __init__(self, n_trees=100, max_depth=None,
+                 min_samples_split=2, max_features=&quot;sqrt&quot;,
+                 criterion=&quot;gini&quot;):
+        self.n_trees = n_trees
+        self.max_depth = max_depth
+        self.min_samples_split = min_samples_split
+        self.max_features = max_features
+        self.criterion = criterion
+        self.trees = []
+
+    def fit(self, X, y):
+        n = len(X)
+        for _ in range(self.n_trees):
+            indices = [random.randint(0, n - 1) for _ in range(n)]
+            X_boot = [X[i] for i in indices]
+            y_boot = [y[i] for i in indices]
+            tree = DecisionTree(
+                max_depth=self.max_depth,
+                min_samples_split=self.min_samples_split,
+                max_features=self.max_features,
+                criterion=self.criterion,
+            )
+            tree.fit(X_boot, y_boot)
+            self.trees.append(tree)
+
+    def predict(self, X):
+        all_preds = [tree.predict(X) for tree in self.trees]
+        predictions = []
+        for i in range(len(X)):
+            votes = {}
+            for preds in all_preds:
+                v = preds[i]
+                votes[v] = votes.get(v, 0) + 1
+            predictions.append(max(votes, key=votes.get))
+        return predictions</code></pre><p>See <code>code/trees.py</code> for the complete implementation with all helper methods. <code>code/trees.ts</code> is a TypeScript port with the same functions and demos. Run it with <code>npx tsx code/trees.ts</code>.</p><h2 id="use-it">Use It</h2><p>With scikit-learn, training a random forest is three lines:</p><pre class="python"><code>from sklearn.ensemble import RandomForestClassifier
+from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+
+X, y = load_iris(return_X_y=True)
+X_train, X_test, y_train, y_test = train_test_split(X, y, random_state=42)
+
+rf = RandomForestClassifier(n_estimators=100, random_state=42)
+rf.fit(X_train, y_train)
+print(f&quot;Accuracy: {rf.score(X_test, y_test):.4f}&quot;)
+print(f&quot;Feature importances: {rf.feature_importances_}&quot;)</code></pre><p>In practice, gradient boosted trees (XGBoost, LightGBM, CatBoost) are often stronger than random forests because they build trees sequentially, with each tree correcting the errors of the previous ones. But random forests are harder to misconfigure and require almost no hyperparameter tuning.</p><h2 id="ship-it">Ship It</h2><p>This lesson produces <code>outputs/prompt-tree-interpreter.md</code> -- a prompt that interprets decision tree splits for business stakeholders. Feed it a trained tree's structure (depth, features, split thresholds, accuracy) and it translates the model into plain-language rules, ranks feature importance, flags overfitting or leakage, and recommends next steps. Use it any time you need to explain a tree-based model to someone who does not read code.</p><h2 id="exercises">Exercises</h2><ol type="1"><li><p>Train a single decision tree on a 2D dataset with 3 classes. Manually trace the splits and draw the rectangular decision boundaries. Compare the boundaries at max_depth=2 vs max_depth=10.</p></li><li><p>Implement variance reduction splitting for regression trees. Generate $y = \sin(x) + \text{noise}$ for 200 points and fit your regression tree. Plot the tree's piecewise-constant predictions against the true curve.</p></li><li><p>Build a random forest with 1, 5, 10, 50, and 200 trees. Plot training accuracy and test accuracy vs number of trees. Observe that test accuracy plateaus but does not decrease (forests resist overfitting).</p></li><li><p>Compare Gini impurity vs entropy as split criteria on 5 different datasets. Measure accuracy and tree depth. In most cases, they produce nearly identical results. Explain why.</p></li><li><p>Implement permutation importance. Compare it with MDI importance on a dataset where one feature is random noise but has high cardinality. MDI will rank the noise feature highly. Permutation importance will not.</p></li></ol><h2 id="key-terms">Key Terms</h2><table><thead><tr class="header"><th>Term</th><th>What people say</th><th>What it actually means</th></tr></thead><tbody><tr class="odd"><td>Decision tree</td><td>"A flowchart for predictions"</td><td>A model that partitions feature space into rectangular regions by learning a sequence of if/else splits</td></tr><tr class="even"><td>Gini impurity</td><td>"How mixed the node is"</td><td>Probability of misclassifying a random sample at a node. 0 = pure, 0.5 = maximum impurity for binary</td></tr><tr class="odd"><td>Entropy</td><td>"The disorder in a node"</td><td>Information content at a node. 0 = pure, 1.0 = maximum uncertainty for binary. From information theory</td></tr><tr class="even"><td>Information gain</td><td>"How good a split is"</td><td>Reduction in impurity after a split. The greedy criterion for choosing splits</td></tr><tr class="odd"><td>Pre-pruning</td><td>"Stop the tree early"</td><td>Stopping tree growth early by setting max depth, min samples, or min gain thresholds</td></tr><tr class="even"><td>Post-pruning</td><td>"Trim the tree after"</td><td>Growing the full tree, then removing subtrees that do not improve validation performance</td></tr><tr class="odd"><td>Bagging</td><td>"Train on random subsets"</td><td>Bootstrap aggregating. Train each model on a different random sample with replacement</td></tr><tr class="even"><td>Random forest</td><td>"A bunch of trees"</td><td>Ensemble of decision trees, each trained on a bootstrap sample with random feature subsets at each split</td></tr><tr class="odd"><td>Feature importance (MDI)</td><td>"Which features matter"</td><td>Total impurity decrease contributed by each feature, summed across all trees and nodes</td></tr><tr class="even"><td>Permutation importance</td><td>"Shuffle and check"</td><td>Accuracy drop when a feature's values are randomly shuffled. More reliable than MDI for noisy features</td></tr><tr class="odd"><td>Variance reduction</td><td>"The regression version of info gain"</td><td>The regression tree analogue of information gain. Picks the split that reduces target variance the most</td></tr><tr class="even"><td>Bootstrap sample</td><td>"Random sample with repeats"</td><td>A random sample drawn with replacement from the original dataset. Same size, but with duplicates</td></tr></tbody></table><h2 id="further-reading">Further Reading</h2><ul><li><a href="https://link.springer.com/article/10.1023/A:1010933404324">Breiman: Random Forests (2001)</a> - the original random forest paper</li><li><a href="https://arxiv.org/abs/2207.08815">Grinsztajn et al.: Why do tree-based models still outperform deep learning on tabular data? (2022)</a> - rigorous comparison of trees vs neural networks on tabular tasks</li><li><a href="https://scikit-learn.org/stable/modules/tree.html">scikit-learn Decision Trees documentation</a> - practical guide with visualization tools</li><li><a href="https://arxiv.org/abs/1603.02754">XGBoost: A Scalable Tree Boosting System (Chen &amp; Guestrin, 2016)</a> - the gradient boosting paper that dominates Kaggle</li></ul>
+</article><h2>Исходники Python</h2><details><summary>trees.py</summary><pre><code>import math
+import random
+
+
+def gini_impurity(labels):
+    n = len(labels)
+    if n == 0:
+        return 0.0
+    counts = {}
+    for label in labels:
+        counts[label] = counts.get(label, 0) + 1
+    return 1.0 - sum((c / n) ** 2 for c in counts.values())
+
+
+def entropy(labels):
+    n = len(labels)
+    if n == 0:
+        return 0.0
+    counts = {}
+    for label in labels:
+        counts[label] = counts.get(label, 0) + 1
+    return -sum(
+        (c / n) * math.log2(c / n) for c in counts.values() if c &gt; 0
+    )
+
+
+def information_gain(parent_labels, left_labels, right_labels, criterion=&quot;gini&quot;):
+    measure = gini_impurity if criterion == &quot;gini&quot; else entropy
+    n = len(parent_labels)
+    n_left = len(left_labels)
+    n_right = len(right_labels)
+    if n_left == 0 or n_right == 0:
+        return 0.0
+    parent_impurity = measure(parent_labels)
+    child_impurity = (
+        (n_left / n) * measure(left_labels)
+        + (n_right / n) * measure(right_labels)
+    )
+    return parent_impurity - child_impurity
+
+
+def variance_reduction(parent_values, left_values, right_values):
+    if len(left_values) == 0 or len(right_values) == 0:
+        return 0.0
+    n = len(parent_values)
+    parent_var = _variance(parent_values)
+    child_var = (
+        (len(left_values) / n) * _variance(left_values)
+        + (len(right_values) / n) * _variance(right_values)
+    )
+    return parent_var - child_var
+
+
+def _variance(values):
+    n = len(values)
+    if n == 0:
+        return 0.0
+    mean = sum(values) / n
+    return sum((v - mean) ** 2 for v in values) / n
+
+
+def _mean(values):
+    if len(values) == 0:
+        return 0.0
+    return sum(values) / len(values)
+
+
+def majority_vote(labels):
+    counts = {}
+    for label in labels:
+        counts[label] = counts.get(label, 0) + 1
+    return max(counts, key=counts.get)
+
+
+class DecisionTree:
+    def __init__(self, max_depth=None, min_samples_split=2,
+                 min_samples_leaf=1, criterion=&quot;gini&quot;,
+                 max_features=None, task=&quot;classification&quot;):
+        self.max_depth = max_depth
+        self.min_samples_split = min_samples_split
+        self.min_samples_leaf = min_samples_leaf
+        self.criterion = criterion
+        self.max_features = max_features
+        self.task = task
+        self.tree = None
+        self.feature_importances_ = None
+        self.n_features = 0
+        self.n_samples = 0
+
+    def fit(self, X, y):
+        self.n_features = len(X[0])
+        self.feature_importances_ = [0.0] * self.n_features
+        self.n_samples = len(X)
+        self.tree = self._build(X, y, depth=0)
+        total = sum(self.feature_importances_)
+        if total &gt; 0:
+            self.feature_importances_ = [
+                fi / total for fi in self.feature_importances_
+            ]
+
+    def predict(self, X):
+        return [self._predict_one(x, self.tree) for x in X]
+
+    def _build(self, X, y, depth):
+        if self.task == &quot;classification&quot;:
+            all_same = len(set(y)) == 1
+        else:
+            all_same = len(set(y)) == 1
+
+        if all_same:
+            return {&quot;leaf&quot;: True, &quot;value&quot;: y[0] if self.task == &quot;classification&quot; else _mean(y)}
+
+        if self.max_depth is not None and depth &gt;= self.max_depth:
+            return self._make_leaf(y)
+
+        if len(y) &lt; self.min_samples_split:
+            return self._make_leaf(y)
+
+        best_feature, best_threshold, best_gain = self._best_split(X, y)
+
+        if best_feature is None or best_gain &lt;= 0:
+            return self._make_leaf(y)
+
+        left_X, left_y, right_X, right_y = self._split_data(
+            X, y, best_feature, best_threshold
+        )
+
+        if len(left_y) &lt; self.min_samples_leaf or len(right_y) &lt; self.min_samples_leaf:
+            return self._make_leaf(y)
+
+        weight = len(y) / self.n_samples
+        self.feature_importances_[best_feature] += weight * best_gain
+
+        left_child = self._build(left_X, left_y, depth + 1)
+        right_child = self._build(right_X, right_y, depth + 1)
+
+        return {
+            &quot;leaf&quot;: False,
+            &quot;feature&quot;: best_feature,
+            &quot;threshold&quot;: best_threshold,
+            &quot;left&quot;: left_child,
+            &quot;right&quot;: right_child,
+        }
+
+    def _make_leaf(self, y):
+        if self.task == &quot;classification&quot;:
+            return {&quot;leaf&quot;: True, &quot;value&quot;: majority_vote(y)}
+        else:
+            return {&quot;leaf&quot;: True, &quot;value&quot;: _mean(y)}
+
+    def _best_split(self, X, y):
+        best_feature = None
+        best_threshold = None
+        best_gain = -1.0
+
+        if self.max_features is None:
+            feature_indices = list(range(self.n_features))
+        elif self.max_features == &quot;sqrt&quot;:
+            k = max(1, int(math.sqrt(self.n_features)))
+            feature_indices = random.sample(range(self.n_features), k)
+        elif isinstance(self.max_features, int):
+            if self.max_features &lt; 1:
+                raise ValueError(&quot;max_features must be at least 1 when given as an integer&quot;)
+            k = min(self.max_features, self.n_features)
+            feature_indices = random.sample(range(self.n_features), k)
+        else:
+            feature_indices = list(range(self.n_features))
+
+        for feature_idx in feature_indices:
+            values = sorted(set(X[i][feature_idx] for i in range(len(X))))
+            if len(values) &lt;= 1:
+                continue
+
+            for i in range(len(values) - 1):
+                threshold = (values[i] + values[i + 1]) / 2.0
+                left_y = [y[j] for j in range(len(X)) if X[j][feature_idx] &lt;= threshold]
+                right_y = [y[j] for j in range(len(X)) if X[j][feature_idx] &gt; threshold]
+
+                if len(left_y) &lt; self.min_samples_leaf or len(right_y) &lt; self.min_samples_leaf:
+                    continue
+
+                if self.task == &quot;classification&quot;:
+                    gain = information_gain(y, left_y, right_y, self.criterion)
+                else:
+                    gain = variance_reduction(y, left_y, right_y)
+
+                if gain &gt; best_gain:
+                    best_gain = gain
+                    best_feature = feature_idx
+                    best_threshold = threshold
+
+        return best_feature, best_threshold, best_gain
+
+    def _split_data(self, X, y, feature, threshold):
+        left_X, left_y, right_X, right_y = [], [], [], []
+        for i in range(len(X)):
+            if X[i][feature] &lt;= threshold:
+                left_X.append(X[i])
+                left_y.append(y[i])
+            else:
+                right_X.append(X[i])
+                right_y.append(y[i])
+        return left_X, left_y, right_X, right_y
+
+    def _predict_one(self, x, node):
+        if node[&quot;leaf&quot;]:
+            return node[&quot;value&quot;]
+        if x[node[&quot;feature&quot;]] &lt;= node[&quot;threshold&quot;]:
+            return self._predict_one(x, node[&quot;left&quot;])
+        return self._predict_one(x, node[&quot;right&quot;])
+
+    def print_tree(self, node=None, indent=&quot;&quot;):
+        if node is None:
+            node = self.tree
+        if node[&quot;leaf&quot;]:
+            print(f&quot;{indent}Predict: {node[&#x27;value&#x27;]}&quot;)
+            return
+        print(f&quot;{indent}Feature {node[&#x27;feature&#x27;]} &lt;= {node[&#x27;threshold&#x27;]:.4f}?&quot;)
+        print(f&quot;{indent}  Yes:&quot;)
+        self.print_tree(node[&quot;left&quot;], indent + &quot;    &quot;)
+        print(f&quot;{indent}  No:&quot;)
+        self.print_tree(node[&quot;right&quot;], indent + &quot;    &quot;)
+
+
+class RandomForest:
+    def __init__(self, n_trees=100, max_depth=None,
+                 min_samples_split=2, max_features=&quot;sqrt&quot;,
+                 criterion=&quot;gini&quot;, task=&quot;classification&quot;):
+        self.n_trees = n_trees
+        self.max_depth = max_depth
+        self.min_samples_split = min_samples_split
+        self.max_features = max_features
+        self.criterion = criterion
+        self.task = task
+        self.trees = []
+
+    def fit(self, X, y):
+        self.trees = []
+        n = len(X)
+        for _ in range(self.n_trees):
+            indices = [random.randint(0, n - 1) for _ in range(n)]
+            X_boot = [X[i] for i in indices]
+            y_boot = [y[i] for i in indices]
+
+            tree = DecisionTree(
+                max_depth=self.max_depth,
+                min_samples_split=self.min_samples_split,
+                max_features=self.max_features,
+                criterion=self.criterion,
+                task=self.task,
+            )
+            tree.fit(X_boot, y_boot)
+            self.trees.append(tree)
+
+    def predict(self, X):
+        all_preds = [tree.predict(X) for tree in self.trees]
+        predictions = []
+        for i in range(len(X)):
+            if self.task == &quot;classification&quot;:
+                votes = {}
+                for preds in all_preds:
+                    v = preds[i]
+                    votes[v] = votes.get(v, 0) + 1
+                predictions.append(max(votes, key=votes.get))
+            else:
+                predictions.append(
+                    sum(preds[i] for preds in all_preds) / len(all_preds)
+                )
+        return predictions
+
+    def feature_importances(self):
+        n_features = self.trees[0].n_features
+        importances = [0.0] * n_features
+        for tree in self.trees:
+            for j in range(n_features):
+                importances[j] += tree.feature_importances_[j]
+        total = sum(importances)
+        if total &gt; 0:
+            importances = [imp / total for imp in importances]
+        return importances
+
+
+def accuracy(y_true, y_pred):
+    correct = sum(1 for a, b in zip(y_true, y_pred) if a == b)
+    return correct / len(y_true)
+
+
+def generate_classification_data(n_samples=200, seed=42):
+    random.seed(seed)
+    X = []
+    y = []
+    for _ in range(n_samples):
+        x1 = random.uniform(-3, 3)
+        x2 = random.uniform(-3, 3)
+        noise = random.gauss(0, 0.3)
+        if x1 ** 2 + x2 ** 2 + noise &lt; 3:
+            label = 0
+        elif x1 + x2 + noise &gt; 1:
+            label = 1
+        else:
+            label = 2
+        X.append([x1, x2])
+        y.append(label)
+    return X, y
+
+
+def generate_regression_data(n_samples=200, seed=42):
+    random.seed(seed)
+    X = []
+    y = []
+    for _ in range(n_samples):
+        x = random.uniform(-3, 3)
+        target = math.sin(x) * x + random.gauss(0, 0.2)
+        X.append([x])
+        y.append(target)
+    return X, y
+
+
+def train_test_split(X, y, test_ratio=0.2, seed=42):
+    random.seed(seed)
+    n = len(X)
+    indices = list(range(n))
+    random.shuffle(indices)
+    split = int(n * (1 - test_ratio))
+    train_idx = indices[:split]
+    test_idx = indices[split:]
+    X_train = [X[i] for i in train_idx]
+    y_train = [y[i] for i in train_idx]
+    X_test = [X[i] for i in test_idx]
+    y_test = [y[i] for i in test_idx]
+    return X_train, y_train, X_test, y_test
+
+
+def demo_split_criteria():
+    print(&quot;=&quot; * 65)
+    print(&quot;SPLIT CRITERIA: GINI vs ENTROPY&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    test_cases = [
+        (&quot;Pure node [A,A,A,A]&quot;, [&quot;A&quot;, &quot;A&quot;, &quot;A&quot;, &quot;A&quot;]),
+        (&quot;Balanced [A,A,B,B]&quot;, [&quot;A&quot;, &quot;A&quot;, &quot;B&quot;, &quot;B&quot;]),
+        (&quot;Imbalanced [A,A,A,B]&quot;, [&quot;A&quot;, &quot;A&quot;, &quot;A&quot;, &quot;B&quot;]),
+        (&quot;Three classes [A,A,B,C]&quot;, [&quot;A&quot;, &quot;A&quot;, &quot;B&quot;, &quot;C&quot;]),
+        (&quot;Uniform 4-class&quot;, [&quot;A&quot;, &quot;B&quot;, &quot;C&quot;, &quot;D&quot;]),
+    ]
+
+    print(f&quot;  {&#x27;Distribution&#x27;:&lt;30s} {&#x27;Gini&#x27;:&gt;8s} {&#x27;Entropy&#x27;:&gt;8s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 30} {&#x27;-&#x27; * 8} {&#x27;-&#x27; * 8}&quot;)
+    for name, labels in test_cases:
+        g = gini_impurity(labels)
+        e = entropy(labels)
+        print(f&quot;  {name:&lt;30s} {g:&gt;8.4f} {e:&gt;8.4f}&quot;)
+
+    print()
+    print(&quot;  Both measures agree: pure = 0, balanced = maximum.&quot;)
+    print(&quot;  Entropy grows slightly faster than Gini for multi-class.&quot;)
+    print()
+
+
+def demo_information_gain():
+    print(&quot;=&quot; * 65)
+    print(&quot;INFORMATION GAIN: CHOOSING THE BEST SPLIT&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    parent = [&quot;cat&quot;, &quot;cat&quot;, &quot;cat&quot;, &quot;cat&quot;, &quot;dog&quot;, &quot;dog&quot;, &quot;dog&quot;,
+              &quot;bird&quot;, &quot;bird&quot;, &quot;bird&quot;]
+
+    splits = [
+        (&quot;Feature A: [cat,cat,cat,dog] | [cat,dog,dog,bird,bird,bird]&quot;,
+         [&quot;cat&quot;, &quot;cat&quot;, &quot;cat&quot;, &quot;dog&quot;],
+         [&quot;cat&quot;, &quot;dog&quot;, &quot;dog&quot;, &quot;bird&quot;, &quot;bird&quot;, &quot;bird&quot;]),
+        (&quot;Feature B: [cat,cat,cat,cat] | [dog,dog,dog,bird,bird,bird]&quot;,
+         [&quot;cat&quot;, &quot;cat&quot;, &quot;cat&quot;, &quot;cat&quot;],
+         [&quot;dog&quot;, &quot;dog&quot;, &quot;dog&quot;, &quot;bird&quot;, &quot;bird&quot;, &quot;bird&quot;]),
+        (&quot;Feature C: [cat,cat,dog,bird] | [cat,cat,dog,dog,bird,bird]&quot;,
+         [&quot;cat&quot;, &quot;cat&quot;, &quot;dog&quot;, &quot;bird&quot;],
+         [&quot;cat&quot;, &quot;cat&quot;, &quot;dog&quot;, &quot;dog&quot;, &quot;bird&quot;, &quot;bird&quot;]),
+    ]
+
+    print(f&quot;  Parent: {parent}&quot;)
+    print(f&quot;  Parent Gini: {gini_impurity(parent):.4f}&quot;)
+    print(f&quot;  Parent Entropy: {entropy(parent):.4f}&quot;)
+    print()
+
+    print(f&quot;  {&#x27;Split&#x27;:&lt;55s} {&#x27;IG(Gini)&#x27;:&gt;10s} {&#x27;IG(Entropy)&#x27;:&gt;12s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 55} {&#x27;-&#x27; * 10} {&#x27;-&#x27; * 12}&quot;)
+
+    for name, left, right in splits:
+        ig_gini = information_gain(parent, left, right, &quot;gini&quot;)
+        ig_ent = information_gain(parent, left, right, &quot;entropy&quot;)
+        print(f&quot;  {name:&lt;55s} {ig_gini:&gt;10.4f} {ig_ent:&gt;12.4f}&quot;)
+
+    print()
+    print(&quot;  Feature B separates cats perfectly. Highest information gain.&quot;)
+    print()
+
+
+def demo_decision_tree():
+    print(&quot;=&quot; * 65)
+    print(&quot;DECISION TREE: CLASSIFICATION&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_classification_data(200, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    print(f&quot;  Dataset: {len(X)} samples, 2 features, 3 classes&quot;)
+    print(f&quot;  Train: {len(X_train)}  Test: {len(X_test)}&quot;)
+    print()
+
+    depths = [1, 2, 3, 5, 10, None]
+    print(f&quot;  {&#x27;Max Depth&#x27;:&gt;10s}  {&#x27;Train Acc&#x27;:&gt;10s}  {&#x27;Test Acc&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}&quot;)
+
+    for d in depths:
+        tree = DecisionTree(max_depth=d, criterion=&quot;gini&quot;)
+        tree.fit(X_train, y_train)
+        train_pred = tree.predict(X_train)
+        test_pred = tree.predict(X_test)
+        train_acc = accuracy(y_train, train_pred)
+        test_acc = accuracy(y_test, test_pred)
+        d_str = str(d) if d is not None else &quot;None&quot;
+        print(f&quot;  {d_str:&gt;10s}  {train_acc:&gt;10.4f}  {test_acc:&gt;10.4f}&quot;)
+
+    print()
+    print(&quot;  Shallow trees underfit. Deep trees overfit.&quot;)
+    print(&quot;  The sweet spot is somewhere in between.&quot;)
+    print()
+
+    tree = DecisionTree(max_depth=3, criterion=&quot;gini&quot;)
+    tree.fit(X_train, y_train)
+    print(&quot;  Tree structure (max_depth=3):&quot;)
+    tree.print_tree()
+    print()
+
+
+def demo_random_forest():
+    print(&quot;=&quot; * 65)
+    print(&quot;RANDOM FOREST: ENSEMBLE POWER&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    random.seed(42)
+    X, y = generate_classification_data(300, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    print(f&quot;  Dataset: {len(X)} samples, 2 features, 3 classes&quot;)
+    print(f&quot;  Train: {len(X_train)}  Test: {len(X_test)}&quot;)
+    print()
+
+    tree_counts = [1, 3, 5, 10, 25, 50, 100]
+    print(f&quot;  {&#x27;N Trees&#x27;:&gt;8s}  {&#x27;Train Acc&#x27;:&gt;10s}  {&#x27;Test Acc&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 8}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}&quot;)
+
+    for n in tree_counts:
+        rf = RandomForest(n_trees=n, max_depth=5, criterion=&quot;gini&quot;)
+        rf.fit(X_train, y_train)
+        train_pred = rf.predict(X_train)
+        test_pred = rf.predict(X_test)
+        train_acc = accuracy(y_train, train_pred)
+        test_acc = accuracy(y_test, test_pred)
+        print(f&quot;  {n:&gt;8d}  {train_acc:&gt;10.4f}  {test_acc:&gt;10.4f}&quot;)
+
+    print()
+    print(&quot;  More trees = better generalization, with diminishing returns.&quot;)
+    print(&quot;  Test accuracy plateaus but does not decrease.&quot;)
+    print()
+
+
+def demo_feature_importance():
+    print(&quot;=&quot; * 65)
+    print(&quot;FEATURE IMPORTANCE&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    random.seed(42)
+    n = 200
+    X = []
+    y = []
+    for _ in range(n):
+        important1 = random.uniform(-2, 2)
+        important2 = random.uniform(-2, 2)
+        noise1 = random.gauss(0, 1)
+        noise2 = random.gauss(0, 1)
+        label = 1 if important1 + important2 &gt; 0 else 0
+        X.append([important1, important2, noise1, noise2])
+        y.append(label)
+
+    feature_names = [&quot;important_1&quot;, &quot;important_2&quot;, &quot;noise_1&quot;, &quot;noise_2&quot;]
+
+    rf = RandomForest(n_trees=50, max_depth=5)
+    rf.fit(X, y)
+    importances = rf.feature_importances()
+
+    print(f&quot;  Target: 1 if feature_0 + feature_1 &gt; 0, else 0&quot;)
+    print(f&quot;  Features 2 and 3 are pure noise.&quot;)
+    print()
+    print(f&quot;  {&#x27;Feature&#x27;:&lt;15s}  {&#x27;Importance&#x27;:&gt;12s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 15}  {&#x27;-&#x27; * 12}&quot;)
+    for name, imp in sorted(zip(feature_names, importances),
+                            key=lambda x: -x[1]):
+        bar = &quot;#&quot; * int(imp * 40)
+        print(f&quot;  {name:&lt;15s}  {imp:&gt;12.4f}  {bar}&quot;)
+
+    print()
+    print(&quot;  The forest correctly identifies which features matter.&quot;)
+    print()
+
+
+def demo_regression_tree():
+    print(&quot;=&quot; * 65)
+    print(&quot;REGRESSION TREE: PIECEWISE CONSTANT APPROXIMATION&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_regression_data(200, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    depths = [1, 2, 3, 5, 10]
+    print(f&quot;  Target: y = sin(x) * x + noise&quot;)
+    print(f&quot;  Train: {len(X_train)}  Test: {len(X_test)}&quot;)
+    print()
+
+    print(f&quot;  {&#x27;Max Depth&#x27;:&gt;10s}  {&#x27;Train MSE&#x27;:&gt;10s}  {&#x27;Test MSE&#x27;:&gt;10s}&quot;)
+    print(f&quot;  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}  {&#x27;-&#x27; * 10}&quot;)
+
+    for d in depths:
+        tree = DecisionTree(max_depth=d, task=&quot;regression&quot;)
+        tree.fit(X_train, y_train)
+        train_pred = tree.predict(X_train)
+        test_pred = tree.predict(X_test)
+        train_mse = sum((a - b) ** 2 for a, b in zip(y_train, train_pred)) / len(y_train)
+        test_mse = sum((a - b) ** 2 for a, b in zip(y_test, test_pred)) / len(y_test)
+        print(f&quot;  {d:&gt;10d}  {train_mse:&gt;10.4f}  {test_mse:&gt;10.4f}&quot;)
+
+    print()
+
+    rf = RandomForest(n_trees=50, max_depth=5, task=&quot;regression&quot;)
+    rf.fit(X_train, y_train)
+    rf_pred = rf.predict(X_test)
+    rf_mse = sum((a - b) ** 2 for a, b in zip(y_test, rf_pred)) / len(y_test)
+    print(f&quot;  Random Forest (50 trees, depth=5) Test MSE: {rf_mse:.4f}&quot;)
+    print()
+    print(&quot;  The forest averages many piecewise predictions for smoother output.&quot;)
+    print()
+
+
+def demo_gini_vs_entropy():
+    print(&quot;=&quot; * 65)
+    print(&quot;GINI vs ENTROPY: DO THEY DISAGREE?&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    random.seed(42)
+    X, y = generate_classification_data(200, seed=42)
+    X_train, y_train, X_test, y_test = train_test_split(X, y)
+
+    for depth in [3, 5, 10]:
+        tree_gini = DecisionTree(max_depth=depth, criterion=&quot;gini&quot;)
+        tree_entropy = DecisionTree(max_depth=depth, criterion=&quot;entropy&quot;)
+        tree_gini.fit(X_train, y_train)
+        tree_entropy.fit(X_train, y_train)
+
+        acc_gini = accuracy(y_test, tree_gini.predict(X_test))
+        acc_entropy = accuracy(y_test, tree_entropy.predict(X_test))
+
+        print(f&quot;  depth={depth:&lt;4d}  Gini acc: {acc_gini:.4f}  &quot;
+              f&quot;Entropy acc: {acc_entropy:.4f}  &quot;
+              f&quot;Diff: {abs(acc_gini - acc_entropy):.4f}&quot;)
+
+    print()
+    print(&quot;  In practice, Gini and entropy produce nearly identical trees.&quot;)
+    print(&quot;  Gini is slightly faster (no log computation).&quot;)
+    print()
+
+
+def demo_single_tree_vs_forest():
+    print(&quot;=&quot; * 65)
+    print(&quot;SINGLE TREE vs RANDOM FOREST: STABILITY&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+
+    X, y = generate_classification_data(200, seed=42)
+
+    print(&quot;  Training 5 single trees on slightly different data subsets:&quot;)
+    single_accs = []
+    for trial in range(5):
+        random.seed(trial * 10)
+        indices = [random.randint(0, len(X) - 1) for _ in range(len(X))]
+        X_sub = [X[i] for i in indices]
+        y_sub = [y[i] for i in indices]
+        X_tr, y_tr, X_te, y_te = train_test_split(X_sub, y_sub, seed=trial)
+        tree = DecisionTree(max_depth=5)
+        tree.fit(X_tr, y_tr)
+        acc = accuracy(y_te, tree.predict(X_te))
+        single_accs.append(acc)
+        print(f&quot;    Trial {trial + 1}: accuracy = {acc:.4f}&quot;)
+
+    print()
+    print(&quot;  Training 5 random forests on the same data subsets:&quot;)
+    forest_accs = []
+    for trial in range(5):
+        random.seed(trial * 10)
+        indices = [random.randint(0, len(X) - 1) for _ in range(len(X))]
+        X_sub = [X[i] for i in indices]
+        y_sub = [y[i] for i in indices]
+        X_tr, y_tr, X_te, y_te = train_test_split(X_sub, y_sub, seed=trial)
+        rf = RandomForest(n_trees=30, max_depth=5)
+        rf.fit(X_tr, y_tr)
+        acc = accuracy(y_te, rf.predict(X_te))
+        forest_accs.append(acc)
+        print(f&quot;    Trial {trial + 1}: accuracy = {acc:.4f}&quot;)
+
+    single_std = (sum((a - sum(single_accs) / 5) ** 2 for a in single_accs) / 5) ** 0.5
+    forest_std = (sum((a - sum(forest_accs) / 5) ** 2 for a in forest_accs) / 5) ** 0.5
+
+    print()
+    print(f&quot;  Single tree:   mean = {sum(single_accs)/5:.4f}, &quot;
+          f&quot;std = {single_std:.4f}&quot;)
+    print(f&quot;  Random forest: mean = {sum(forest_accs)/5:.4f}, &quot;
+          f&quot;std = {forest_std:.4f}&quot;)
+    print()
+    print(&quot;  Forests are more stable (lower variance) across data perturbations.&quot;)
+    print()
+
+
+def print_summary():
+    print()
+    print(&quot;=&quot; * 65)
+    print(&quot;SUMMARY&quot;)
+    print(&quot;=&quot; * 65)
+    print()
+    print(&quot;  1. Decision trees split data by maximizing information gain.&quot;)
+    print(&quot;  2. Gini impurity and entropy produce nearly identical splits.&quot;)
+    print(&quot;  3. Single trees are unstable. Small data changes = different tree.&quot;)
+    print(&quot;  4. Random forests average many trees for stable, strong predictions.&quot;)
+    print(&quot;  5. Bagging + feature randomization decorrelate the trees.&quot;)
+    print(&quot;  6. Feature importance falls out naturally from impurity reduction.&quot;)
+    print(&quot;  7. Trees dominate neural networks on tabular data.&quot;)
+    print()
+
+
+if __name__ == &quot;__main__&quot;:
+    demo_split_criteria()
+    demo_information_gain()
+    demo_decision_tree()
+    demo_gini_vs_entropy()
+    demo_random_forest()
+    demo_feature_importance()
+    demo_regression_tree()
+    demo_single_tree_vs_forest()
+    print_summary()
+</code></pre></details><details><summary>Автор и лицензия MIT</summary><pre>MIT License
+
+Copyright (c) 2026 Rohit Ghumare
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details></main></html>

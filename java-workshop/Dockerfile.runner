@@ -19,5 +19,7 @@ COPY --from=jdk /opt/java/openjdk /opt/java/openjdk
 COPY --from=jdk /opt/workshop /opt/workshop
 COPY --from=spring-libraries /deps/lib /opt/workshop/spring
 RUN mkdir -p /ipc
-COPY backend/runner.py .
+RUN pip install --no-cache-dir --only-binary=:all: numpy==2.2.6 pandas==2.2.3 scikit-learn==1.6.1 scipy==1.15.3
+COPY static/ai-python/events.csv static/ai-python/events.jsonl static/ai-python/check_workbench.py /opt/ai/
+COPY backend/runner.py backend/python_workspace.py ./
 CMD ["python", "runner.py"]

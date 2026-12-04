@@ -1,0 +1,589 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="theme-color" content="#f8f8fb"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ML System Design — From Problem to Deployed Model · ML Fundamentals</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ai-ml/reader.css"><script src="/theme.js"></script><main class="source-reader"><nav><a href="/#ai-course/ai-data-ml">Вернуться к курсу</a><a href="/ai-ml/index.html">Оглавление Phase 2</a><button class="btn secondary" id="theme-toggle" type="button" aria-pressed="false">Тёмная тема</button></nav><article lang="en"><h1 id="ml-system-design--from-problem-to-deployed-model">ML System Design — From Problem to Deployed Model</h1><blockquote><p>A model is one part of a system. The design decides what the model predicts, who acts on it, what it costs, and what happens when it fails.</p></blockquote><p><strong>Type:</strong> Build <strong>Languages:</strong> Python, TypeScript <strong>Prerequisites:</strong> Phase 2, Lessons 09 (Model Evaluation) and 13 (ML Pipelines) <strong>Time:</strong> ~110 minutes</p><h2 id="learning-objectives">Learning Objectives</h2><ul><li>Frame a business problem as an ML task with a prediction, a decision that uses it, and a reason why rules are not enough</li><li>Separate offline, online, business, and guardrail metrics, and compare every model against trivial and heuristic baselines</li><li>Estimate the daily cost, latency, and staleness of batch and online inference from traffic numbers</li><li>Choose a rollout pattern (shadow, canary, A/B test) and a safe default for each failure mode</li><li>Identify feedback loops in which the model changes the data that trains its next version</li><li>Write an ML design document and score it against a fixed checklist</li></ul><h2 id="the-problem">The Problem</h2><p>A subscription company asks for "a churn model". A data scientist trains a gradient-boosted classifier and reports an AUC of 0.91. Three months later, nobody uses it.</p><p>The reasons have nothing to do with the algorithm. Nobody decided which action a score starts. The scores arrive once a week, but the retention team calls customers every day. The label came from a cancellations table that also stored the cancellation reason, so one feature contained the answer. Nobody compared the model with the rule the support team already used: call anyone idle for two weeks.</p><p>Each of these failures happened before training started. They are design failures, and a one-page design document asks about each of them. This lesson teaches the decisions in that document. You build a toolkit that prices batch and online serving, compares a model with its baselines, and scores a design document against a checklist.</p><h2 id="the-concept">The Concept</h2><h3 id="from-a-business-goal-to-an-ml-task">From a business goal to an ML task</h3><p>A business goal is not an ML task. You turn it into one with four questions:</p><ol type="1"><li>What exactly does the model predict, and for which entity (user, payment, store, item)?</li><li>Which decision uses the prediction, and who or what makes that decision?</li><li>When is the prediction needed, and which data exists at that moment?</li><li>How will you know that the decision got better?</li></ol><table><thead><tr class="header"><th>Business goal</th><th>Prediction</th><th>Decision that uses it</th><th>ML task</th></tr></thead><tbody><tr class="odd"><td>Reduce churn</td><td>Probability that a user cancels in the next 30 days</td><td>Send a save offer to the top 5 percent each night</td><td>Binary classification</td></tr><tr class="even"><td>Cut fraud losses</td><td>Probability that a payment is fraud</td><td>Approve, review, or block within 100 ms</td><td>Binary classification</td></tr><tr class="odd"><td>Keep shelves stocked</td><td>Units sold per store per day next week</td><td>Order quantity for each store</td><td>Forecasting</td></tr><tr class="even"><td>Show relevant items</td><td>Relevance score for a (user, item) pair</td><td>Order of items in the feed</td><td>Ranking</td></tr></tbody></table><p>The second column needs the most care. "Predict churn" leaves the horizon, the entity, and the action open. "Predict whether this user cancels in the next 30 days, so that tonight's job can pick who gets an offer" fixes all three.</p><h3 id="when-not-to-use-ml">When not to use ML</h3><p>Rule #1 in Google's Rules of Machine Learning says not to be afraid to launch a product without machine learning. Machine learning needs data, and a simple heuristic often gets you part of the way. Do not use ML in these cases:</p><ul><li>A short rule reaches the goal and stays correct. A rule is cheaper to run, test, and explain.</li><li>You have no labels and no practical way to collect them.</li><li>Nobody acts on the prediction, so a better prediction changes nothing.</li><li>The data that exists at prediction time does not contain the signal.</li><li>One error is unacceptable and no person can check the output.</li><li>Building and running the system costs more than the better decisions are worth.</li></ul><p>When a rule gets long and fragile, ML starts to pay off. Rule #3 of the same guide prefers ML over a complex heuristic, because a learned model is easier to update and maintain.</p><h3 id="three-layers-of-metrics">Three layers of metrics</h3><p>You measure an ML system at three layers, plus a set of limits:</p><table><thead><tr class="header"><th>Layer</th><th>When you can measure it</th><th>Churn example</th></tr></thead><tbody><tr class="odd"><td>Offline metric</td><td>Before launch, on held-out past data</td><td>F1 at the offer threshold, precision in the top 5 percent</td></tr><tr class="even"><td>Online metric</td><td>During launch, on live traffic</td><td>Offer acceptance rate, share of users scored, score distribution</td></tr><tr class="odd"><td>Business metric</td><td>Weeks after launch, with an experiment</td><td>30-day churn rate in the treated group versus a holdout group</td></tr><tr class="even"><td>Guardrail metric</td><td>All the time</td><td>Offer cost per saved user, unsubscribe rate, p99 latency</td></tr></tbody></table><pre class="mermaid"><code>flowchart LR
+    A[Offline metric&lt;br/&gt;held-out data] --&gt; B[Online metric&lt;br/&gt;live traffic]
+    B --&gt; C[Business metric&lt;br/&gt;experiment result]
+    G[Guardrails&lt;br/&gt;must not get worse] -.-&gt; B
+    G -.-&gt; C</code></pre><p>The layers often disagree. An offline metric scores past data, and the past did not contain your model. An online metric depends on how people react to the decision. A business metric moves slowly and carries noise from everything else in the company.</p><p>Pick the offline metric that matches the decision. If the job contacts the top 5 percent of users, measure precision in the top 5 percent. AUC averages over every threshold, including thresholds that you never use. Rule #2 of the same guide says to design and implement metrics first, before you decide what the ML system will do.</p><h3 id="baselines">Baselines</h3><p>A metric value means nothing alone. An F1 of 0.56 is good if the best alternative reaches 0.30 and poor if a rule reaches 0.60. Compare every model with three kinds of baseline:</p><ul><li><strong>Trivial baseline.</strong> Always predict the majority class, or always predict the training mean. We used this check in the model evaluation lesson.</li><li><strong>Heuristic baseline.</strong> A rule from domain knowledge, or a one-feature threshold that you fit on the training data.</li><li><strong>Current system.</strong> Whatever makes the decision today, even when it is a person with a spreadsheet.</li></ul><p>The lift is the model score minus the score of the strongest baseline. Set a minimum lift before you look at the results, and make it large enough to pay for the extra system. The trivial baseline is usually weak. The heuristic baseline is the hard one to beat.</p><h3 id="data-and-label-requirements">Data and label requirements</h3><p>Answer these questions before you train:</p><ul><li><strong>Label source.</strong> Which table or event defines the label, and who owns it?</li><li><strong>Label delay.</strong> How long after the prediction does the true outcome arrive? Fraud chargebacks can arrive weeks after the payment. Churn labels arrive at the end of the 30-day horizon.</li><li><strong>Label quality.</strong> Who assigns the label, and how often is it wrong?</li><li><strong>Availability at prediction time.</strong> Does every feature exist at the moment of the prediction? A feature that the system writes after the outcome leaks the label into training.</li><li><strong>Volume per class.</strong> How many positive examples exist? Two hundred positives limit you to simple models.</li><li><strong>Time split.</strong> Hold out the most recent period. We split data by time in the time-series lesson for the same reason.</li></ul><h3 id="latency-throughput-and-cost-budgets">Latency, throughput, and cost budgets</h3><p>Three numbers bound every serving design:</p><ul><li><strong>Latency budget.</strong> The p99 latency is the time that 99 of 100 requests stay under. A payment check can need 50 ms. A nightly report can take hours.</li><li><strong>Peak throughput.</strong> Size the system for the busiest minute, not for the daily average. Peak QPS is often several times the average.</li><li><strong>Cost budget.</strong> Express it as dollars per day or dollars per 1000 predictions, so that you can compare designs.</li></ul><p>Little's law connects the first two. The number of requests in progress equals throughput times latency. At 400 requests per second and 50 ms each, 20 requests are in progress at any moment.</p><h3 id="batch-inference-versus-online-inference">Batch inference versus online inference</h3><p>There are two basic ways to serve predictions:</p><ul><li><strong>Batch inference.</strong> A scheduled job scores every entity and writes the scores to a table or a key-value store. The application reads the stored score at request time.</li><li><strong>Online inference.</strong> The application sends the features to a model service at request time and waits for the score.</li></ul><table><thead><tr class="header"><th>Property</th><th>Batch</th><th>Online</th></tr></thead><tbody><tr class="odd"><td>Freshness</td><td>As old as the last run, plus the run time</td><td>Uses the data of the request</td></tr><tr class="even"><td>Request latency</td><td>One key-value read, a few ms</td><td>Feature fetch plus model time</td></tr><tr class="odd"><td>Cost driver</td><td>Number of entities times runs per day</td><td>Replicas sized for peak QPS</td></tr><tr class="even"><td>New entities</td><td>No score until the next run</td><td>Scored on the first request</td></tr><tr class="odd"><td>When it breaks</td><td>Old scores stay readable</td><td>Requests fail or time out</td></tr></tbody></table><p>The toolkit in this lesson prices both. Batch cost grows with the number of entities and with the number of runs per day. A shorter staleness limit means more runs. Online cost grows with peak traffic, because you pay for idle replicas between peaks. A batch job that takes one hour cannot meet a staleness limit under one hour at any price.</p><p>A hybrid design is common. A nightly batch job scores known users, and an online path scores new users and requests that need fresh data.</p><h3 id="deployment-patterns">Deployment patterns</h3><p>A new model reaches users in stages:</p><ol type="1"><li><strong>Shadow.</strong> The new model receives a copy of live traffic. The system logs its predictions and never uses them. You compare latency, error rate, and prediction distribution with the current model.</li><li><strong>Canary.</strong> The new model makes real decisions for a small share of traffic, often 1 to 5 percent. You widen the share in steps and roll back when a guardrail breaks.</li><li><strong>A/B test.</strong> A random split of users sees each model. You measure the business metric with a statistical test, and you need enough traffic and enough time to see the difference.</li></ol><p>Every stage needs a rollback that takes minutes. Keep the old model version deployed and switch traffic with configuration. The LLM serving phase covers the same three patterns for language models in the <a href="https://github.com/rohitg00/ai-engineering-from-scratch/blob/2ffed0d603f27f40a2b4b14d3afa6280e63eb880/phases/17-infrastructure-and-production/20-shadow-canary-progressive/docs/en.md">shadow and canary lesson</a> and the <a href="https://github.com/rohitg00/ai-engineering-from-scratch/blob/2ffed0d603f27f40a2b4b14d3afa6280e63eb880/phases/17-infrastructure-and-production/21-ab-testing-llm-features/docs/en.md">A/B testing lesson</a>.</p><h3 id="feedback-loops">Feedback loops</h3><p>A feedback loop exists when the model's decisions change the data that trains its next version. Sculley et al. list direct and hidden feedback loops among the main sources of technical debt in ML systems. Three common cases:</p><ul><li><strong>Interventions hide the label.</strong> A churn model sends offers, and the offers keep some users. Next month, high-risk users look loyal, and the retrained model learns that their features do not predict churn.</li><li><strong>Blocked actions have no outcome.</strong> A fraud model blocks a payment, so that payment never gets a chargeback label. Retrained models see fewer fraud examples from the blocked region.</li><li><strong>Exposure limits feedback.</strong> A ranking model shows its top items, so only those items collect clicks.</li></ul><p>The fixes share one idea: keep some data that the model did not influence. Hold out a small random group that never gets the intervention. Give a small share of traffic a random decision. Log the score and the decision with each example, so that later training can tell influenced data from clean data.</p><h3 id="failure-modes-and-safe-defaults">Failure modes and safe defaults</h3><p>Every part of the system fails sooner or later. Decide the default action for each failure in the design, not during the incident:</p><table><thead><tr class="header"><th>Failure</th><th>Result without a plan</th><th>Safe default</th></tr></thead><tbody><tr class="odd"><td>Model service times out</td><td>The request fails</td><td>Use the heuristic baseline</td></tr><tr class="even"><td>Nightly batch job fails</td><td>Scores go missing or get old</td><td>Serve the last good scores for a fixed time, then the rule</td></tr><tr class="odd"><td>Feature is missing or out of range</td><td>The model scores bad input</td><td>Use the documented default value and log the event</td></tr><tr class="even"><td>New entity with no history</td><td>No score exists</td><td>Use the rule or the population average</td></tr><tr class="odd"><td>Score distribution moves suddenly</td><td>Wrong decisions at scale</td><td>Pause automatic actions and alert a person</td></tr></tbody></table><p>The heuristic baseline from your metric section is also the default for most failures, so build it first.</p><h3 id="the-design-document">The design document</h3><p>The design document records every decision above in one place, before training starts. The checker in this lesson scores a JSON version of it. Six items block a review, because each one makes the system unsafe or useless:</p><table><thead><tr class="header"><th>Section</th><th>Question it answers</th><th>Blocking</th></tr></thead><tbody><tr class="odd"><td>Problem</td><td>What is predicted, which decision uses it, and why rules are not enough?</td><td>The decision</td></tr><tr class="even"><td>Metrics</td><td>Which offline, online, business, and guardrail metrics apply?</td><td>The business metric</td></tr><tr class="odd"><td>Baselines</td><td>Which trivial, heuristic, and current-system baselines apply?</td><td>A heuristic or current baseline</td></tr><tr class="even"><td>Data</td><td>Where do labels come from, how late, and does each feature exist at prediction time?</td><td>No leakage</td></tr><tr class="odd"><td>Budgets and serving</td><td>Which latency, peak QPS, cost, and staleness limits apply, and which serving mode fits them?</td><td>No</td></tr><tr class="even"><td>Rollout</td><td>Which shadow, canary, and A/B stages apply, and how do you roll back?</td><td>Shadow or canary, plus rollback</td></tr><tr class="odd"><td>Feedback loops</td><td>How can the model change its own future data, and what keeps clean data?</td><td>No</td></tr><tr class="even"><td>Failure modes</td><td>What is the default action for each failure?</td><td>A default for every failure</td></tr><tr class="odd"><td>Monitoring</td><td>What do you watch after launch?</td><td>No</td></tr></tbody></table><pre class="figure"><code>mlprod-serving-cost</code></pre><h2 id="build-it">Build It</h2><p>The code in <code>code/main.py</code> uses only the standard library. It has three tools: a serving cost model, a baseline comparator, and a design-document checker.</p><h3 id="step-1-describe-the-workload-and-the-prices">Step 1: Describe the workload and the prices</h3><p>A workload holds the traffic numbers and the budgets. A cost model holds the prices. The prices are round numbers for the exercise, not vendor quotes.</p><pre class="python"><code>@dataclass(frozen=True)
+class Workload:
+    name: str
+    entities: int
+    requests_per_day: int
+    peak_qps: float
+    max_staleness_hours: float
+    latency_budget_ms: float
+
+
+@dataclass(frozen=True)
+class CostModel:
+    batch_dollars_per_million: float = 0.40
+    batch_job_hours: float = 1.0
+    lookup_dollars_per_million: float = 0.25
+    lookup_latency_ms: float = 4.0
+    replica_dollars_per_hour: float = 0.50
+    replica_qps: float = 200.0
+    min_replicas: int = 2
+    online_latency_ms: float = 35.0</code></pre><h3 id="step-2-price-batch-and-online-serving">Step 2: Price batch and online serving</h3><p>A batch job must finish inside the staleness limit. The time between runs is the limit minus the job time. Each run scores every entity, whether or not anyone asks for that score.</p><pre class="python"><code>def batch_plan(workload: Workload, costs: CostModel) -&gt; ServingPlan:
+    refresh_hours = workload.max_staleness_hours - costs.batch_job_hours
+    if refresh_hours &lt;= 0:
+        return ServingPlan(
+            &quot;batch&quot;, False, math.inf, costs.lookup_latency_ms, math.inf, 0.0,
+            &quot;staleness limit is shorter than one batch job&quot;,
+        )
+    runs_per_day = 24.0 / refresh_hours
+    predictions = workload.entities * runs_per_day
+    dollars = (
+        predictions / 1e6 * costs.batch_dollars_per_million
+        + workload.requests_per_day / 1e6 * costs.lookup_dollars_per_million
+    )
+    ...</code></pre><p>Online serving pays for enough replicas to handle the peak, with a minimum of two for availability:</p><pre class="python"><code>def online_plan(workload: Workload, costs: CostModel) -&gt; ServingPlan:
+    replicas = max(costs.min_replicas, math.ceil(workload.peak_qps / costs.replica_qps))
+    dollars = replicas * costs.replica_dollars_per_hour * 24.0
+    feasible = costs.online_latency_ms &lt;= workload.latency_budget_ms
+    ...</code></pre><p><code>choose_serving</code> keeps the plans that meet the latency and staleness limits and returns the cheapest one. It returns <code>None</code> when no plan fits, which tells you to change the budgets.</p><h3 id="step-3-compare-a-model-with-its-baselines">Step 3: Compare a model with its baselines</h3><p>The comparator scores the model and every baseline with the same metric. It measures the lift against the strongest baseline, not the weakest.</p><pre class="python"><code>def compare_to_baselines(
+    y_true: list,
+    model_pred: list,
+    baselines: dict[str, list],
+    metric,
+    metric_name: str,
+    higher_is_better: bool = True,
+    min_lift: float = 0.02,
+) -&gt; BaselineReport:
+    if not baselines:
+        raise ValueError(&quot;a model needs at least one baseline&quot;)
+    scores = {name: metric(y_true, pred) for name, pred in baselines.items()}
+    pick = max if higher_is_better else min
+    best_name = pick(scores, key=scores.get)
+    model_score = metric(y_true, model_pred)
+    lift = model_score - scores[best_name] if higher_is_better else scores[best_name] - model_score
+    return BaselineReport(metric_name, {&quot;model&quot;: model_score, **scores}, best_name, lift, min_lift)</code></pre><p>The heuristic baseline is a one-feature rule. <code>fit_rule</code> tries each value of the feature as a threshold on the training data and keeps the threshold with the best F1. The demo trains a small logistic regression on synthetic churn data and compares it with three baselines.</p><h3 id="step-4-score-a-design-document">Step 4: Score a design document</h3><p>Each checklist item has a key, a weight, a blocking flag, a message, and a check function. A blocking item has weight 2.</p><pre class="python"><code>CheckItem(&quot;decision&quot;, 2, True, &quot;name the action that uses each prediction&quot;, lambda d: _text(d, &quot;problem.decision&quot;)),
+CheckItem(&quot;baselines&quot;, 2, True, &quot;add a heuristic or current-system baseline&quot;, check_baselines),
+CheckItem(&quot;no_leakage&quot;, 2, True, &quot;confirm every feature exists at prediction time&quot;,
+          lambda d: get_path(d, &quot;data.features_available_at_prediction_time&quot;) is True),
+CheckItem(&quot;serving_fit&quot;, 1, False, &quot;pick a serving mode that meets the staleness, latency, and cost budgets&quot;,
+          check_serving_fit),</code></pre><p><code>check_serving_fit</code> reuses the cost model. It reads the workload numbers from the document and prices the chosen mode. The check fails when that mode misses the staleness limit, the latency budget, or the daily cost budget. A document that says "batch" with a three-minute staleness limit fails this check. The cost model has no hybrid plan, so a document that says "hybrid" fails this check until you add that plan in Exercise 1.</p><p><code>review_design_doc</code> adds the weights of the passed items and divides by the total. The verdict is "ready for review" only when the score reaches 0.85 and no blocking item fails.</p><h3 id="step-5-run-it">Step 5: Run it</h3><pre class="bash"><code>python3 code/main.py
+npx tsx code/main.ts</code></pre><pre class="console"><code>nightly churn scores
+  ok batch        $0.91/day      4 ms  1.0 runs per day over 2,000,000 entities
+  ok online      $24.00/day     35 ms  2 replicas sized for 40 peak QPS
+  choose: batch
+
+feed ranking, 2-hour freshness
+  ok batch       $48.50/day      4 ms  24.0 runs per day over 5,000,000 entities
+  ok online      $24.00/day     35 ms  2 replicas sized for 120 peak QPS
+  choose: online
+
+=== Model versus baselines (churn, metric F1) ===
+  model                    0.564
+  days_idle &gt; 12.8688      0.500
+  random at base rate      0.232
+  majority class           0.000
+  model beats the strongest baseline (days_idle &gt; 12.8688) by +0.064</code></pre><p>The majority baseline scores 0 on F1, because it never predicts churn. The fitted rule is the real competitor. The model beats it by 0.064, so the model earns its place. With weaker features the rule can win, and then the rule is the right system to deploy.</p><p>The design-document review prints the weak document with six blocking items and the complete document with a score of 1.00. Pass a path to review your own document:</p><pre class="bash"><code>python3 code/main.py my_design_doc.json
+npx tsx code/main.ts my_design_doc.json</code></pre><h2 id="use-it">Use It</h2><p>Each part of the toolkit maps to tools that teams use in production.</p><p><strong>Baselines.</strong> scikit-learn provides the trivial baselines as estimators, so they fit into the same pipeline as the model:</p><pre class="python"><code>from sklearn.dummy import DummyClassifier, DummyRegressor
+from sklearn.metrics import f1_score
+
+majority = DummyClassifier(strategy=&quot;most_frequent&quot;).fit(X_train, y_train)
+base_rate = DummyClassifier(strategy=&quot;stratified&quot;, random_state=0).fit(X_train, y_train)
+mean_value = DummyRegressor(strategy=&quot;mean&quot;).fit(X_train, y_reg_train)
+
+print(f1_score(y_test, majority.predict(X_test)))</code></pre><p><code>most_frequent</code> matches <code>majority_baseline</code>, and <code>stratified</code> matches <code>base_rate_baseline</code>. scikit-learn has no heuristic baseline, because the heuristic comes from your domain.</p><p><strong>Batch serving.</strong> A workflow scheduler such as Apache Airflow or Dagster runs the scoring job. The job writes scores to a warehouse table or to a key-value store such as Redis or DynamoDB.</p><p><strong>Online serving.</strong> Model servers such as KServe, BentoML, NVIDIA Triton, and TorchServe wrap a model behind an HTTP or gRPC endpoint. A plain web service with a loaded model also works for small models.</p><p><strong>Rollouts.</strong> Kubernetes tools such as Argo Rollouts split traffic for canary releases. Experiment platforms such as GrowthBook and Statsig assign users to A/B groups and compute the statistics.</p><p><strong>Design review.</strong> Breck et al. published the ML Test Score, a rubric of 28 tests and monitoring needs for production ML systems. Our checker is smaller. It asks the design questions that come before those tests.</p><h2 id="ship-it">Ship It</h2><p>This lesson produces <code>outputs/skill-ml-design-review.md</code>. The skill reviews an ML design document section by section and names the blocking gaps first. It also checks the serving choice with the batch and online cost arithmetic from this lesson.</p><h2 id="exercises">Exercises</h2><ol type="1"><li>Add a hybrid plan to <code>choose_serving</code>. Score known users in batch and new users online. Compare its daily cost.</li><li>Change the churn data until the model no longer beats the rule. Report the smallest coefficient change that removes the lift.</li><li>Add a <code>budgets.max_dollars_per_1k_predictions</code> item to the checklist. Write a test that fails without it.</li><li>Write a JSON design document for a payment fraud check. Run the checker and fix every blocking item.</li><li>Simulate the churn feedback loop. Remove the labels of users who got an offer, retrain, and measure the change in F1.</li></ol><h2 id="key-terms">Key Terms</h2><table><thead><tr class="header"><th>Term</th><th>What people say</th><th>What it means</th></tr></thead><tbody><tr class="odd"><td>ML task</td><td>"Build a churn model"</td><td>A prediction target, an entity, a horizon, and the decision that uses the prediction</td></tr><tr class="even"><td>Offline metric</td><td>"The model score"</td><td>A metric computed on held-out past data before launch</td></tr><tr class="odd"><td>Online metric</td><td>"Live numbers"</td><td>A metric measured on real traffic while the model runs</td></tr><tr class="even"><td>Business metric</td><td>"The goal"</td><td>The company outcome that the decision must change, measured with an experiment</td></tr><tr class="odd"><td>Guardrail metric</td><td>"Do no harm"</td><td>A metric that must not get worse when the new model launches</td></tr><tr class="even"><td>Baseline</td><td>"The dumb model"</td><td>A trivial, heuristic, or current-system predictor that the model must beat by a set margin</td></tr><tr class="odd"><td>Batch inference</td><td>"Precomputed scores"</td><td>A scheduled job scores every entity and stores the results for lookup</td></tr><tr class="even"><td>Online inference</td><td>"Real-time model"</td><td>The model scores each request when it arrives</td></tr><tr class="odd"><td>Shadow deployment</td><td>"Dark launch"</td><td>The new model scores live traffic, and nobody uses its output</td></tr><tr class="even"><td>Canary release</td><td>"Slow rollout"</td><td>The new model decides for a small, growing share of traffic, with a rollback ready</td></tr><tr class="odd"><td>Feedback loop</td><td>"The model trains itself"</td><td>The model's decisions change the data that trains its next version</td></tr></tbody></table><h2 id="further-reading">Further Reading</h2><ul><li><a href="https://papers.nips.cc/paper/2015/hash/86df7dcfd896fcaf2674f757a2463eba-Abstract.html">Sculley et al., Hidden Technical Debt in Machine Learning Systems (NeurIPS 2015)</a>: feedback loops, entanglement, and the system costs around a model</li><li><a href="https://developers.google.com/machine-learning/guides/rules-of-ml">Google, Rules of Machine Learning</a>: practical rules for the first model, metrics, and training-serving consistency</li><li><a href="https://research.google/pubs/the-ml-test-score-a-rubric-for-ml-production-readiness-and-technical-debt-reduction/">Breck et al., The ML Test Score (IEEE Big Data 2017)</a>: 28 tests that measure production readiness</li><li><a href="https://experimentguide.com/">Kohavi, Tang, and Xu, Trustworthy Online Controlled Experiments (Cambridge University Press, 2020)</a>: how to run A/B tests that give correct answers</li><li><a href="https://martinfowler.com/articles/cd4ml.html">Sato, Wider, and Windheuser, Continuous Delivery for Machine Learning (2019)</a>: versioned data, models, and deployment pipelines</li><li><a href="https://cloud.google.com/architecture/mlops-continuous-delivery-and-automation-pipelines-in-machine-learning">Google Cloud, MLOps: Continuous delivery and automation pipelines in machine learning</a>: three maturity levels for training and serving automation</li></ul>
+</article><h2>Исходники Python</h2><details><summary>main.py</summary><pre><code>&quot;&quot;&quot;ML system design toolkit: serving cost, baseline comparison, design-doc review.
+
+Lesson: phases/02-ml-fundamentals/19-ml-system-design/docs/en.md
+The prices in CostModel are round numbers for the exercise, not vendor quotes.
+Run with no arguments for the demo, or pass a JSON design doc path to review it.
+&quot;&quot;&quot;
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import sys
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Workload:
+    name: str
+    entities: int
+    requests_per_day: int
+    peak_qps: float
+    max_staleness_hours: float
+    latency_budget_ms: float
+
+
+@dataclass(frozen=True)
+class CostModel:
+    batch_dollars_per_million: float = 0.40
+    batch_job_hours: float = 1.0
+    lookup_dollars_per_million: float = 0.25
+    lookup_latency_ms: float = 4.0
+    replica_dollars_per_hour: float = 0.50
+    replica_qps: float = 200.0
+    min_replicas: int = 2
+    online_latency_ms: float = 35.0
+
+
+@dataclass(frozen=True)
+class ServingPlan:
+    mode: str
+    feasible: bool
+    dollars_per_day: float
+    latency_ms: float
+    worst_staleness_hours: float
+    predictions_per_day: float
+    reason: str
+
+
+def batch_plan(workload: Workload, costs: CostModel) -&gt; ServingPlan:
+    refresh_hours = workload.max_staleness_hours - costs.batch_job_hours
+    if refresh_hours &lt;= 0:
+        return ServingPlan(
+            &quot;batch&quot;, False, math.inf, costs.lookup_latency_ms, math.inf, 0.0,
+            &quot;staleness limit is shorter than one batch job&quot;,
+        )
+    runs_per_day = 24.0 / refresh_hours
+    predictions = workload.entities * runs_per_day
+    dollars = (
+        predictions / 1e6 * costs.batch_dollars_per_million
+        + workload.requests_per_day / 1e6 * costs.lookup_dollars_per_million
+    )
+    feasible = costs.lookup_latency_ms &lt;= workload.latency_budget_ms
+    reason = f&quot;{runs_per_day:.1f} runs per day over {workload.entities:,} entities&quot;
+    if not feasible:
+        reason = &quot;key-value lookup is slower than the latency budget&quot;
+    return ServingPlan(
+        &quot;batch&quot;, feasible, dollars, costs.lookup_latency_ms,
+        workload.max_staleness_hours, predictions, reason,
+    )
+
+
+def online_plan(workload: Workload, costs: CostModel) -&gt; ServingPlan:
+    replicas = max(costs.min_replicas, math.ceil(workload.peak_qps / costs.replica_qps))
+    dollars = replicas * costs.replica_dollars_per_hour * 24.0
+    feasible = costs.online_latency_ms &lt;= workload.latency_budget_ms
+    reason = f&quot;{replicas} replicas sized for {workload.peak_qps:g} peak QPS&quot;
+    if not feasible:
+        reason = &quot;model latency is slower than the latency budget&quot;
+    return ServingPlan(
+        &quot;online&quot;, feasible, dollars, costs.online_latency_ms, 0.0,
+        float(workload.requests_per_day), reason,
+    )
+
+
+def choose_serving(workload: Workload, costs: CostModel = CostModel()) -&gt; tuple[ServingPlan | None, list[ServingPlan]]:
+    plans = [batch_plan(workload, costs), online_plan(workload, costs)]
+    feasible = [plan for plan in plans if plan.feasible]
+    best = min(feasible, key=lambda plan: plan.dollars_per_day) if feasible else None
+    return best, plans
+
+
+def check_lengths(y_true: list, y_pred: list) -&gt; None:
+    if len(y_true) != len(y_pred):
+        raise ValueError(f&quot;y_true has {len(y_true)} values and y_pred has {len(y_pred)}&quot;)
+    if not y_true:
+        raise ValueError(&quot;a metric needs at least one value&quot;)
+
+
+def f1_score(y_true: list[int], y_pred: list[int]) -&gt; float:
+    check_lengths(y_true, y_pred)
+    tp = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 1)
+    fp = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 1)
+    fn = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 0)
+    return 0.0 if tp == 0 else 2 * tp / (2 * tp + fp + fn)
+
+
+def mean_absolute_error(y_true: list[float], y_pred: list[float]) -&gt; float:
+    check_lengths(y_true, y_pred)
+    return sum(abs(t - p) for t, p in zip(y_true, y_pred)) / len(y_true)
+
+
+def majority_baseline(y_train: list[int], n: int) -&gt; list[int]:
+    top = max(sorted(set(y_train)), key=y_train.count)
+    return [top] * n
+
+
+def mean_baseline(y_train: list[float], n: int) -&gt; list[float]:
+    return [sum(y_train) / len(y_train)] * n
+
+
+def base_rate_baseline(y_train: list[int], n: int, seed: int = 0) -&gt; list[int]:
+    rate = sum(y_train) / len(y_train)
+    rng = random.Random(seed)
+    return [1 if rng.random() &lt; rate else 0 for _ in range(n)]
+
+
+def fit_rule(rows: list[dict], labels: list[int], feature: str) -&gt; float:
+    candidates = sorted(set(row[feature] for row in rows))
+    best_threshold, best_score = candidates[0], -1.0
+    for threshold in candidates:
+        score = f1_score(labels, apply_rule(rows, feature, threshold))
+        if score &gt; best_score:
+            best_threshold, best_score = threshold, score
+    return best_threshold
+
+
+def apply_rule(rows: list[dict], feature: str, threshold: float) -&gt; list[int]:
+    return [1 if row[feature] &gt; threshold else 0 for row in rows]
+
+
+@dataclass(frozen=True)
+class BaselineReport:
+    metric: str
+    scores: dict[str, float]
+    best_baseline: str
+    lift: float
+    min_lift: float
+
+    @property
+    def beats_baselines(self) -&gt; bool:
+        return self.lift &gt;= self.min_lift
+
+
+def compare_to_baselines(
+    y_true: list,
+    model_pred: list,
+    baselines: dict[str, list],
+    metric,
+    metric_name: str,
+    higher_is_better: bool = True,
+    min_lift: float = 0.02,
+) -&gt; BaselineReport:
+    if not baselines:
+        raise ValueError(&quot;a model needs at least one baseline&quot;)
+    scores = {name: metric(y_true, pred) for name, pred in baselines.items()}
+    pick = max if higher_is_better else min
+    best_name = pick(scores, key=scores.get)
+    model_score = metric(y_true, model_pred)
+    lift = model_score - scores[best_name] if higher_is_better else scores[best_name] - model_score
+    return BaselineReport(metric_name, {&quot;model&quot;: model_score, **scores}, best_name, lift, min_lift)
+
+
+FEATURES = (&quot;days_idle&quot;, &quot;tickets&quot;, &quot;tenure_months&quot;)
+
+
+def make_churn_data(n: int, seed: int) -&gt; tuple[list[dict], list[int]]:
+    rng = random.Random(seed)
+    rows, labels = [], []
+    for _ in range(n):
+        idle = rng.expovariate(1 / 10)
+        tickets = rng.choice([0, 0, 0, 1, 1, 2, 3, 5])
+        tenure = rng.uniform(1, 60)
+        z = -2.6 + 0.12 * idle + 0.45 * tickets - 0.035 * tenure
+        labels.append(1 if rng.random() &lt; 1 / (1 + math.exp(-z)) else 0)
+        rows.append({&quot;days_idle&quot;: idle, &quot;tickets&quot;: tickets, &quot;tenure_months&quot;: tenure})
+    return rows, labels
+
+
+class LogisticModel:
+    def __init__(self, epochs: int = 300, lr: float = 0.5):
+        self.epochs = epochs
+        self.lr = lr
+        self.means: dict[str, float] = {}
+        self.stds: dict[str, float] = {}
+        self.weights = [0.0] * len(FEATURES)
+        self.bias = 0.0
+        self.threshold = 0.5
+
+    def _vector(self, row: dict) -&gt; list[float]:
+        return [(row[k] - self.means[k]) / self.stds[k] for k in FEATURES]
+
+    def fit(self, rows: list[dict], labels: list[int]) -&gt; &quot;LogisticModel&quot;:
+        n = len(rows)
+        for k in FEATURES:
+            self.means[k] = sum(r[k] for r in rows) / n
+            spread = math.sqrt(sum((r[k] - self.means[k]) ** 2 for r in rows) / n)
+            self.stds[k] = spread or 1.0
+        vectors = [self._vector(r) for r in rows]
+        for _ in range(self.epochs):
+            grad_w = [0.0] * len(FEATURES)
+            grad_b = 0.0
+            for x, y in zip(vectors, labels):
+                error = self._sigmoid(x) - y
+                for j, xj in enumerate(x):
+                    grad_w[j] += error * xj
+                grad_b += error
+            self.weights = [w - self.lr * g / n for w, g in zip(self.weights, grad_w)]
+            self.bias -= self.lr * grad_b / n
+        probabilities = [self._sigmoid(x) for x in vectors]
+        grid = [t / 100 for t in range(5, 96, 5)]
+        self.threshold = max(grid, key=lambda t: f1_score(labels, [1 if p &gt;= t else 0 for p in probabilities]))
+        return self
+
+    def _sigmoid(self, x: list[float]) -&gt; float:
+        z = sum(w * xj for w, xj in zip(self.weights, x)) + self.bias
+        return 1 / (1 + math.exp(-max(-50.0, min(50.0, z))))
+
+    def predict(self, rows: list[dict]) -&gt; list[int]:
+        return [1 if self._sigmoid(self._vector(r)) &gt;= self.threshold else 0 for r in rows]
+
+
+ML_TASKS = {
+    &quot;binary_classification&quot;, &quot;multiclass_classification&quot;, &quot;regression&quot;,
+    &quot;ranking&quot;, &quot;forecasting&quot;, &quot;anomaly_detection&quot;, &quot;clustering&quot;,
+}
+STRONG_BASELINE_KINDS = {&quot;heuristic&quot;, &quot;current_system&quot;}
+
+
+def get_path(doc: dict, path: str):
+    node = doc
+    for part in path.split(&quot;.&quot;):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
+def _text(doc: dict, path: str) -&gt; bool:
+    value = get_path(doc, path)
+    return isinstance(value, str) and value.strip() != &quot;&quot;
+
+
+def _items(doc: dict, path: str) -&gt; bool:
+    value = get_path(doc, path)
+    return isinstance(value, list) and len(value) &gt; 0
+
+
+def _positive(doc: dict, path: str) -&gt; bool:
+    value = get_path(doc, path)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value &gt; 0
+
+
+def _choice(doc: dict, path: str, allowed: set[str]) -&gt; bool:
+    value = get_path(doc, path)
+    return isinstance(value, str) and value in allowed
+
+
+def check_baselines(doc: dict) -&gt; bool:
+    baselines = get_path(doc, &quot;baselines&quot;)
+    if not isinstance(baselines, list):
+        return False
+    return any(isinstance(b, dict) and isinstance(b.get(&quot;kind&quot;), str) and b[&quot;kind&quot;] in STRONG_BASELINE_KINDS for b in baselines)
+
+
+def check_rollout(doc: dict) -&gt; bool:
+    stages = get_path(doc, &quot;rollout.stages&quot;)
+    if not isinstance(stages, list) or not all(isinstance(stage, str) for stage in stages):
+        return False
+    return bool({&quot;shadow&quot;, &quot;canary&quot;} &amp; set(stages)) and _text(doc, &quot;rollout.rollback&quot;)
+
+
+def check_failure_modes(doc: dict) -&gt; bool:
+    modes = get_path(doc, &quot;failure_modes&quot;)
+    if not isinstance(modes, list) or not modes:
+        return False
+    return all(isinstance(m, dict) and str(m.get(&quot;default_action&quot;, &quot;&quot;)).strip() for m in modes)
+
+
+def workload_from_doc(doc: dict) -&gt; Workload | None:
+    needed = {
+        &quot;entities&quot;: &quot;serving.entities&quot;,
+        &quot;requests_per_day&quot;: &quot;serving.requests_per_day&quot;,
+        &quot;peak_qps&quot;: &quot;budgets.peak_qps&quot;,
+        &quot;max_staleness_hours&quot;: &quot;serving.max_staleness_hours&quot;,
+        &quot;latency_budget_ms&quot;: &quot;budgets.latency_ms_p99&quot;,
+    }
+    values = {key: get_path(doc, path) for key, path in needed.items()}
+    for value in values.values():
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value &lt; 0:
+            return None
+    return Workload(name=str(get_path(doc, &quot;title&quot;) or &quot;design doc&quot;), **values)
+
+
+def check_serving_fit(doc: dict, costs: CostModel = CostModel()) -&gt; bool:
+    workload = workload_from_doc(doc)
+    mode = get_path(doc, &quot;serving.mode&quot;)
+    budget = get_path(doc, &quot;budgets.max_dollars_per_day&quot;)
+    if workload is None or not isinstance(mode, str) or not _positive(doc, &quot;budgets.max_dollars_per_day&quot;):
+        return False
+    _, plans = choose_serving(workload, costs)
+    chosen = {plan.mode: plan for plan in plans}.get(mode)
+    return chosen is not None and chosen.feasible and chosen.dollars_per_day &lt;= budget
+
+
+@dataclass(frozen=True)
+class CheckItem:
+    key: str
+    weight: int
+    blocking: bool
+    message: str
+    check: object
+
+
+CHECKLIST = [
+    CheckItem(&quot;business_goal&quot;, 1, False, &quot;state the business goal in one sentence&quot;, lambda d: _text(d, &quot;problem.business_goal&quot;)),
+    CheckItem(&quot;ml_task&quot;, 1, False, &quot;name the ML task type&quot;, lambda d: _choice(d, &quot;problem.ml_task&quot;, ML_TASKS)),
+    CheckItem(&quot;decision&quot;, 2, True, &quot;name the action that uses each prediction&quot;, lambda d: _text(d, &quot;problem.decision&quot;)),
+    CheckItem(&quot;why_not_rules&quot;, 1, False, &quot;explain why a rule or lookup is not enough&quot;, lambda d: _text(d, &quot;problem.why_not_rules&quot;)),
+    CheckItem(&quot;offline_metric&quot;, 1, False, &quot;list the offline metrics&quot;, lambda d: _items(d, &quot;metrics.offline&quot;)),
+    CheckItem(&quot;online_metric&quot;, 1, False, &quot;list the online metrics&quot;, lambda d: _items(d, &quot;metrics.online&quot;)),
+    CheckItem(&quot;business_metric&quot;, 2, True, &quot;list the business metric the model must move&quot;, lambda d: _items(d, &quot;metrics.business&quot;)),
+    CheckItem(&quot;guardrails&quot;, 1, False, &quot;list guardrail metrics that must not get worse&quot;, lambda d: _items(d, &quot;metrics.guardrails&quot;)),
+    CheckItem(&quot;baselines&quot;, 2, True, &quot;add a heuristic or current-system baseline&quot;, check_baselines),
+    CheckItem(&quot;label_source&quot;, 1, False, &quot;say where the labels come from&quot;, lambda d: _text(d, &quot;data.label_source&quot;)),
+    CheckItem(&quot;label_delay&quot;, 1, False, &quot;give the label delay in days&quot;, lambda d: isinstance(get_path(d, &quot;data.label_delay_days&quot;), (int, float))),
+    CheckItem(&quot;no_leakage&quot;, 2, True, &quot;confirm every feature exists at prediction time&quot;, lambda d: get_path(d, &quot;data.features_available_at_prediction_time&quot;) is True),
+    CheckItem(&quot;budgets&quot;, 1, False, &quot;set latency, peak QPS, and daily cost budgets&quot;, lambda d: all(_positive(d, p) for p in (&quot;budgets.latency_ms_p99&quot;, &quot;budgets.peak_qps&quot;, &quot;budgets.max_dollars_per_day&quot;))),
+    CheckItem(&quot;serving_fit&quot;, 1, False, &quot;pick a serving mode that meets the staleness, latency, and cost budgets&quot;, check_serving_fit),
+    CheckItem(&quot;rollout&quot;, 2, True, &quot;plan a shadow or canary stage and a rollback&quot;, check_rollout),
+    CheckItem(&quot;feedback_loop&quot;, 1, False, &quot;describe the feedback loop risk and its mitigation&quot;, lambda d: _text(d, &quot;feedback_loop.risk&quot;) and _text(d, &quot;feedback_loop.mitigation&quot;)),
+    CheckItem(&quot;failure_modes&quot;, 2, True, &quot;give every failure mode a default action&quot;, check_failure_modes),
+    CheckItem(&quot;monitoring&quot;, 1, False, &quot;list what you monitor after launch&quot;, lambda d: _items(d, &quot;monitoring&quot;)),
+]
+
+
+@dataclass(frozen=True)
+class Review:
+    score: float
+    verdict: str
+    passed: list[str]
+    failed: list[tuple[str, bool, str]]
+
+
+def review_design_doc(doc: dict, ready_score: float = 0.85) -&gt; Review:
+    total = sum(item.weight for item in CHECKLIST)
+    passed, failed, earned = [], [], 0
+    for item in CHECKLIST:
+        if item.check(doc):
+            passed.append(item.key)
+            earned += item.weight
+        else:
+            failed.append((item.key, item.blocking, item.message))
+    score = earned / total
+    blocked = any(blocking for _, blocking, _ in failed)
+    verdict = &quot;ready for review&quot; if score &gt;= ready_score and not blocked else &quot;revise&quot;
+    failed.sort(key=lambda entry: (not entry[1], entry[0]))
+    return Review(score, verdict, passed, failed)
+
+
+WEAK_DOC = {
+    &quot;title&quot;: &quot;Churn model v1&quot;,
+    &quot;problem&quot;: {&quot;business_goal&quot;: &quot;Reduce churn&quot;, &quot;ml_task&quot;: &quot;binary_classification&quot;},
+    &quot;metrics&quot;: {&quot;offline&quot;: [&quot;AUC&quot;]},
+    &quot;baselines&quot;: [{&quot;name&quot;: &quot;always predict no churn&quot;, &quot;kind&quot;: &quot;trivial&quot;}],
+    &quot;data&quot;: {&quot;label_source&quot;: &quot;cancellations table&quot;, &quot;features_available_at_prediction_time&quot;: False},
+    &quot;serving&quot;: {&quot;mode&quot;: &quot;online&quot;},
+}
+
+STRONG_DOC = {
+    &quot;title&quot;: &quot;Churn save-offer model&quot;,
+    &quot;problem&quot;: {
+        &quot;business_goal&quot;: &quot;Cut monthly subscriber churn from 4.0 to 3.5 percent&quot;,
+        &quot;ml_task&quot;: &quot;binary_classification&quot;,
+        &quot;decision&quot;: &quot;Send a save offer to the 5 percent of users with the highest churn score each night&quot;,
+        &quot;why_not_rules&quot;: &quot;The idle-days rule reaches F1 0.50 and misses churners who still log in&quot;,
+    },
+    &quot;metrics&quot;: {
+        &quot;offline&quot;: [&quot;F1 at the offer threshold&quot;, &quot;precision at top 5 percent&quot;],
+        &quot;online&quot;: [&quot;offer acceptance rate&quot;, &quot;score distribution&quot;],
+        &quot;business&quot;: [&quot;30-day churn rate in the treated group versus a holdout&quot;],
+        &quot;guardrails&quot;: [&quot;offer cost per saved user&quot;, &quot;unsubscribe rate&quot;],
+    },
+    &quot;baselines&quot;: [
+        {&quot;name&quot;: &quot;majority class&quot;, &quot;kind&quot;: &quot;trivial&quot;},
+        {&quot;name&quot;: &quot;days idle above a fitted threshold&quot;, &quot;kind&quot;: &quot;heuristic&quot;},
+    ],
+    &quot;data&quot;: {
+        &quot;label_source&quot;: &quot;billing cancellations joined 30 days after the score date&quot;,
+        &quot;label_delay_days&quot;: 30,
+        &quot;features_available_at_prediction_time&quot;: True,
+    },
+    &quot;budgets&quot;: {&quot;latency_ms_p99&quot;: 100, &quot;peak_qps&quot;: 40, &quot;max_dollars_per_day&quot;: 5},
+    &quot;serving&quot;: {&quot;mode&quot;: &quot;batch&quot;, &quot;entities&quot;: 2000000, &quot;requests_per_day&quot;: 300000, &quot;max_staleness_hours&quot;: 24},
+    &quot;rollout&quot;: {&quot;stages&quot;: [&quot;shadow&quot;, &quot;canary&quot;, &quot;ab_test&quot;], &quot;rollback&quot;: &quot;Point the job back to the previous model version&quot;},
+    &quot;feedback_loop&quot;: {
+        &quot;risk&quot;: &quot;Users who accept offers stay, so future labels under-count churn&quot;,
+        &quot;mitigation&quot;: &quot;Keep a 5 percent random holdout that never gets offers&quot;,
+    },
+    &quot;failure_modes&quot;: [
+        {&quot;mode&quot;: &quot;nightly job fails&quot;, &quot;default_action&quot;: &quot;Serve yesterday&#x27;s scores for up to 48 hours&quot;},
+        {&quot;mode&quot;: &quot;score missing for a new user&quot;, &quot;default_action&quot;: &quot;Use the idle-days rule&quot;},
+    ],
+    &quot;monitoring&quot;: [&quot;input drift on days_idle&quot;, &quot;share of users scored&quot;, &quot;offer acceptance rate&quot;],
+}
+
+SCENARIOS = [
+    Workload(&quot;nightly churn scores&quot;, 2_000_000, 300_000, 40, 24, 100),
+    Workload(&quot;feed ranking, 2-hour freshness&quot;, 5_000_000, 2_000_000, 120, 2, 80),
+    Workload(&quot;fraud check at payment&quot;, 10_000_000, 800_000, 60, 0.05, 50),
+]
+
+
+def print_serving(costs: CostModel = CostModel()) -&gt; None:
+    print(&quot;=== Batch versus online serving ===&quot;)
+    for workload in SCENARIOS:
+        best, plans = choose_serving(workload, costs)
+        print(f&quot;\n{workload.name}&quot;)
+        for plan in plans:
+            cost = &quot;n/a&quot; if math.isinf(plan.dollars_per_day) else f&quot;${plan.dollars_per_day:,.2f}/day&quot;
+            state = &quot;ok &quot; if plan.feasible else &quot;no &quot;
+            print(f&quot;  {state}{plan.mode:7s} {cost:&gt;14s}  {plan.latency_ms:5.0f} ms  {plan.reason}&quot;)
+        print(f&quot;  choose: {best.mode if best else &#x27;none, change the budgets&#x27;}&quot;)
+
+
+def print_baselines() -&gt; None:
+    print(&quot;\n=== Model versus baselines (churn, metric F1) ===&quot;)
+    train_rows, train_y = make_churn_data(2000, seed=1)
+    test_rows, test_y = make_churn_data(1000, seed=2)
+    model = LogisticModel().fit(train_rows, train_y)
+    threshold = fit_rule(train_rows, train_y, &quot;days_idle&quot;)
+    report = compare_to_baselines(
+        test_y,
+        model.predict(test_rows),
+        {
+            &quot;majority class&quot;: majority_baseline(train_y, len(test_y)),
+            &quot;random at base rate&quot;: base_rate_baseline(train_y, len(test_y)),
+            f&quot;days_idle &gt; {threshold:g}&quot;: apply_rule(test_rows, &quot;days_idle&quot;, threshold),
+        },
+        f1_score,
+        &quot;F1&quot;,
+    )
+    for name, score in sorted(report.scores.items(), key=lambda kv: -kv[1]):
+        print(f&quot;  {name:24s} {score:.3f}&quot;)
+    verdict = &quot;beats&quot; if report.beats_baselines else &quot;does not beat&quot;
+    print(f&quot;  model {verdict} the strongest baseline ({report.best_baseline}) by {report.lift:+.3f}&quot;)
+
+
+def print_review(doc: dict) -&gt; None:
+    review = review_design_doc(doc)
+    print(f&quot;\n{doc.get(&#x27;title&#x27;, &#x27;design doc&#x27;)}: score {review.score:.2f}, verdict: {review.verdict}&quot;)
+    for key, blocking, message in review.failed:
+        tag = &quot;BLOCKING&quot; if blocking else &quot;missing &quot;
+        print(f&quot;  {tag} {key}: {message}&quot;)
+
+
+def main(argv: list[str]) -&gt; int:
+    if len(argv) &gt; 1:
+        with open(argv[1], encoding=&quot;utf-8&quot;) as handle:
+            print_review(json.load(handle))
+        return 0
+    print_serving()
+    print_baselines()
+    print(&quot;\n=== Design doc review ===&quot;)
+    print_review(WEAK_DOC)
+    print_review(STRONG_DOC)
+    return 0
+
+
+if __name__ == &quot;__main__&quot;:
+    sys.exit(main(sys.argv))
+</code></pre></details><details><summary>Автор и лицензия MIT</summary><pre>MIT License
+
+Copyright (c) 2026 Rohit Ghumare
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details></main></html>

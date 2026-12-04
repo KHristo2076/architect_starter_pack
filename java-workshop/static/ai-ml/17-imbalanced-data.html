@@ -1,0 +1,661 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="theme-color" content="#f8f8fb"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Handling Imbalanced Data · ML Fundamentals</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ai-ml/reader.css"><script src="/theme.js"></script><main class="source-reader"><nav><a href="/#ai-course/ai-data-ml">Вернуться к курсу</a><a href="/ai-ml/index.html">Оглавление Phase 2</a><button class="btn secondary" id="theme-toggle" type="button" aria-pressed="false">Тёмная тема</button></nav><article lang="en"><h1 id="handling-imbalanced-data">Handling Imbalanced Data</h1><blockquote><p>When 99% of your data is "normal," accuracy is a lie.</p></blockquote><p><strong>Type:</strong> Build <strong>Language:</strong> Python <strong>Prerequisites:</strong> Phase 2, Lessons 01-09 (especially evaluation metrics) <strong>Time:</strong> ~90 minutes</p><h2 id="learning-objectives">Learning Objectives</h2><ul><li>Implement SMOTE from scratch and explain how synthetic oversampling differs from random duplication</li><li>Evaluate imbalanced classifiers using F1, AUPRC, and Matthews Correlation Coefficient instead of accuracy</li><li>Compare class weighting, threshold tuning, and resampling strategies and select the right approach for a given imbalance ratio</li><li>Build a complete imbalanced data pipeline that combines SMOTE, class weights, and threshold optimization</li></ul><h2 id="the-problem">The Problem</h2><p>You build a fraud detection model. It gets 99.9% accuracy. You celebrate. Then you realize it predicts "not fraud" for every single transaction.</p><p>This is not a bug. It is the rational thing to do when only 0.1% of transactions are fraudulent. The model learns that always guessing the majority class minimizes overall error. It is technically correct and completely useless.</p><p>This happens everywhere real classification matters. Disease diagnosis: 1% positive rate. Network intrusion: 0.01% attacks. Manufacturing defects: 0.5% defective. Spam filtering: 20% spam. Churn prediction: 5% churners. The more consequential the minority class, the rarer it tends to be.</p><p>Accuracy fails because it treats all correct predictions equally. Correctly labeling a legitimate transaction and correctly catching fraud both count as one point of accuracy. But catching fraud is the entire reason the model exists. We need metrics, techniques, and training strategies that force the model to pay attention to the rare but important class.</p><h2 id="the-concept">The Concept</h2><h3 id="why-accuracy-fails">Why Accuracy Fails</h3><p>Consider a dataset with 1000 samples: 990 negative, 10 positive. A model that always predicts negative:</p><table><thead><tr class="header"><th></th><th>Predicted Positive</th><th>Predicted Negative</th></tr></thead><tbody><tr class="odd"><td>Actually Positive</td><td>0 (TP)</td><td>10 (FN)</td></tr><tr class="even"><td>Actually Negative</td><td>0 (FP)</td><td>990 (TN)</td></tr></tbody></table><pre class="math"><code>\text{Accuracy} = (0 + 990) / 1000 = 99.0\%</code></pre><p>The model catches zero fraud. Zero disease. Zero defects. But accuracy says 99%. This is why accuracy is dangerous for imbalanced problems.</p><h3 id="better-metrics">Better Metrics</h3><p><strong>Precision</strong> = $\text{TP} / (\text{TP} + \text{FP})$. Of everything flagged as positive, how many actually are? High precision means few false alarms.</p><p><strong>Recall</strong> = $\text{TP} / (\text{TP} + \text{FN})$. Of everything actually positive, how many did we catch? High recall means few missed positives.</p><p><strong>F1 Score</strong> = $2 \cdot \text{precision} \cdot \text{recall} / (\text{precision} + \text{recall})$. The harmonic mean. Penalizes extreme imbalance between precision and recall more than the arithmetic mean would.</p><p><strong>F-beta Score</strong> = $(1 + \beta^2) \cdot \text{precision} \cdot \text{recall} / (\beta^2 \cdot \text{precision} + \text{recall})$. When $\beta &gt; 1$, recall matters more. When $\beta &lt; 1$, precision matters more. F2 is common in fraud detection (missing fraud is worse than a false alarm).</p><p><strong>AUPRC</strong> (Area Under Precision-Recall Curve). Like AUC-ROC but more informative for imbalanced data. A random classifier has AUPRC equal to the positive class rate (not 0.5 like ROC). This makes improvements easier to see.</p><p><strong>Matthews Correlation Coefficient</strong> = $(\text{TP} \cdot \text{TN} - \text{FP} \cdot \text{FN}) / \sqrt{(\text{TP}+\text{FP})(\text{TP}+\text{FN})(\text{TN}+\text{FP})(\text{TN}+\text{FN})}$. Ranges from -1 to +1. Only gives a high score when the model does well on both classes. Balanced even when classes are very different sizes.</p><p>For the "always predict negative" model above: $\text{precision} = 0/0$ (undefined, often set to 0), $\text{recall} = 0/10 = 0$, $\text{F1} = 0$, $\text{MCC} = 0$. These metrics correctly identify the model as worthless.</p><h3 id="the-imbalanced-data-pipeline">The Imbalanced Data Pipeline</h3><pre class="mermaid"><code>flowchart TD
+    A[Imbalanced Dataset] --&gt; B{Imbalance Ratio?}
+    B --&gt;|Mild: 80/20| C[Class Weights]
+    B --&gt;|Moderate: 95/5| D[SMOTE + Threshold Tuning]
+    B --&gt;|Severe: 99/1| E[SMOTE + Class Weights + Threshold]
+    C --&gt; F[Train Model]
+    D --&gt; F
+    E --&gt; F
+    F --&gt; G[Evaluate with F1 / AUPRC / MCC]
+    G --&gt; H{Good Enough?}
+    H --&gt;|No| I[Try Different Strategy]
+    H --&gt;|Yes| J[Deploy with Monitoring]
+    I --&gt; B</code></pre><h3 id="smote-synthetic-minority-oversampling-technique">SMOTE: Synthetic Minority Oversampling Technique</h3><p>Random oversampling duplicates existing minority samples. This works but risks overfitting because the model sees identical points repeatedly.</p><p>SMOTE creates new synthetic minority samples that are plausible but not copies. The algorithm:</p><ol type="1"><li>For each minority sample $x$, find its $k$ nearest neighbors among other minority samples</li><li>Pick one neighbor at random</li><li>Create a new sample on the line segment between $x$ and that neighbor</li></ol><p>The formula: <code>new_sample = x + random(0, 1) * (neighbor - x)</code></p><p>This interpolates between real minority points, creating samples in the same region of feature space without just copying existing data.</p><pre class="mermaid"><code>flowchart LR
+    subgraph Original[&quot;Original Minority Points&quot;]
+        P1[&quot;x1 (1.0, 2.0)&quot;]
+        P2[&quot;x2 (1.5, 2.5)&quot;]
+        P3[&quot;x3 (2.0, 1.5)&quot;]
+    end
+    subgraph SMOTE[&quot;SMOTE Generation&quot;]
+        direction TB
+        S1[&quot;Pick x1, neighbor x2&quot;]
+        S2[&quot;random t = 0.4&quot;]
+        S3[&quot;new = x1 + 0.4*(x2-x1)&quot;]
+        S4[&quot;new = (1.2, 2.2)&quot;]
+        S1 --&gt; S2 --&gt; S3 --&gt; S4
+    end
+    Original --&gt; SMOTE
+    subgraph Result[&quot;Augmented Set&quot;]
+        R1[&quot;x1 (1.0, 2.0)&quot;]
+        R2[&quot;x2 (1.5, 2.5)&quot;]
+        R3[&quot;x3 (2.0, 1.5)&quot;]
+        R4[&quot;synthetic (1.2, 2.2)&quot;]
+    end
+    SMOTE --&gt; Result</code></pre><h3 id="sampling-strategies-compared">Sampling Strategies Compared</h3><p><strong>Random Oversampling</strong>: duplicate minority samples to match majority count.</p><ul><li>Pros: simple, no information loss</li><li>Cons: exact duplicates cause overfitting, increases training time</li></ul><p><strong>Random Undersampling</strong>: remove majority samples to match minority count.</p><ul><li>Pros: fast training, simple</li><li>Cons: throws away potentially useful majority data, higher variance</li></ul><p><strong>SMOTE</strong>: create synthetic minority samples via interpolation.</p><ul><li>Pros: generates new data points, reduces overfitting compared to random oversampling</li><li>Cons: can create noisy samples near the decision boundary, does not account for majority class distribution</li></ul><table><thead><tr class="header"><th>Strategy</th><th>Data Changed</th><th>Risk</th><th>When to Use</th></tr></thead><tbody><tr class="odd"><td>Oversample</td><td>Minority duplicated</td><td>Overfitting</td><td>Small datasets, moderate imbalance</td></tr><tr class="even"><td>Undersample</td><td>Majority removed</td><td>Information loss</td><td>Large datasets, want fast training</td></tr><tr class="odd"><td>SMOTE</td><td>Synthetic minority added</td><td>Boundary noise</td><td>Moderate imbalance, enough minority samples for k-NN</td></tr></tbody></table><h3 id="class-weights">Class Weights</h3><p>Instead of changing the data, change how the model treats errors. Assign higher weight to misclassifying the minority class.</p><p>For a binary problem with 950 negative and 50 positive samples:</p><ul><li>Weight for negative class = $n_{\text{samples}} / (2 \cdot n_{\text{negative}}) = 1000 / (2 \cdot 950) = 0.526$</li><li>Weight for positive class = $n_{\text{samples}} / (2 \cdot n_{\text{positive}}) = 1000 / (2 \cdot 50) = 10.0$</li></ul><p>The positive class gets 19x the weight. Misclassifying one positive sample costs as much as misclassifying 19 negative samples. The model is forced to pay attention to the minority class.</p><p>In logistic regression, this modifies the loss function:</p><pre class="math"><code>\text{weighted\_loss} = -\sum \bigl( w_i \cdot [y_i \log(p_i) + (1-y_i) \log(1-p_i)] \bigr)</code></pre><p>where $w_i$ depends on the class of sample $i$.</p><p>Class weights are mathematically equivalent to oversampling in expectation, but without creating new data points. This makes them faster and avoids the overfitting risk of duplicated samples.</p><h3 id="threshold-tuning">Threshold Tuning</h3><p>Most classifiers output a probability. The default threshold is 0.5: if $P(\text{positive}) \ge 0.5$, predict positive. But 0.5 is arbitrary. When classes are imbalanced, the optimal threshold is usually much lower.</p><p>The process:</p><ol type="1"><li>Train a model</li><li>Get predicted probabilities on the validation set</li><li>Sweep thresholds from 0.0 to 1.0</li><li>Compute F1 (or your chosen metric) at each threshold</li><li>Pick the threshold that maximizes your metric</li></ol><pre class="mermaid"><code>flowchart LR
+    A[Model] --&gt; B[Predict Probabilities]
+    B --&gt; C[Sweep Thresholds 0.0 to 1.0]
+    C --&gt; D[Compute F1 at Each]
+    D --&gt; E[Pick Best Threshold]
+    E --&gt; F[Use in Production]</code></pre><p>A model might output $P(\text{fraud}) = 0.15$ for a fraudulent transaction. At threshold 0.5, this is classified as not fraud. At threshold 0.10, it is correctly caught. The probability calibration matters less than the ranking -- as long as fraud gets higher probabilities than non-fraud, there exists a threshold that separates them.</p><h3 id="cost-sensitive-learning">Cost-Sensitive Learning</h3><p>Generalization of class weights. Instead of uniform costs, assign specific misclassification costs:</p><table><thead><tr class="header"><th></th><th>Predict Positive</th><th>Predict Negative</th></tr></thead><tbody><tr class="odd"><td>Actually Positive</td><td>0 (correct)</td><td>$C_{\text{FN}} = 100$</td></tr><tr class="even"><td>Actually Negative</td><td>$C_{\text{FP}} = 1$</td><td>0 (correct)</td></tr></tbody></table><p>Missing a fraudulent transaction (FN) costs 100x more than a false alarm (FP). The model optimizes for total cost, not total error count.</p><p>This is the most principled approach when you can estimate real-world costs. A missed cancer diagnosis has a very different cost than a false alarm that leads to an extra biopsy. Making these costs explicit forces the right tradeoffs.</p><h3 id="decision-flowchart">Decision Flowchart</h3><pre class="mermaid"><code>flowchart TD
+    A[Start: Imbalanced Dataset] --&gt; B{How imbalanced?}
+    B --&gt;|&quot;&lt; 70/30&quot;| C[&quot;Mild: try class weights first&quot;]
+    B --&gt;|&quot;70/30 to 95/5&quot;| D[&quot;Moderate: SMOTE + class weights&quot;]
+    B --&gt;|&quot;&gt; 95/5&quot;| E[&quot;Severe: combine multiple strategies&quot;]
+    C --&gt; F{Enough data?}
+    D --&gt; F
+    E --&gt; F
+    F --&gt;|&quot;&lt; 1000 samples&quot;| G[&quot;Oversample or SMOTE, avoid undersampling&quot;]
+    F --&gt;|&quot;1000-10000&quot;| H[&quot;SMOTE + threshold tuning&quot;]
+    F --&gt;|&quot;&gt; 10000&quot;| I[&quot;Undersampling OK, or class weights&quot;]
+    G --&gt; J[Train + Evaluate with F1/AUPRC]
+    H --&gt; J
+    I --&gt; J
+    J --&gt; K{Recall high enough?}
+    K --&gt;|No| L[Lower threshold]
+    K --&gt;|Yes| M{Precision acceptable?}
+    M --&gt;|No| N[Raise threshold or add features]
+    M --&gt;|Yes| O[Ship it]</code></pre><pre class="figure"><code>class-imbalance</code></pre><h2 id="build-it">Build It</h2><h3 id="step-1-generate-an-imbalanced-dataset">Step 1: Generate an imbalanced dataset</h3><pre class="python"><code>import numpy as np
+
+
+def make_imbalanced_data(n_majority=950, n_minority=50, seed=42):
+    rng = np.random.RandomState(seed)
+
+    X_maj = rng.randn(n_majority, 2) * 1.0 + np.array([0.0, 0.0])
+    X_min = rng.randn(n_minority, 2) * 0.8 + np.array([2.5, 2.5])
+
+    X = np.vstack([X_maj, X_min])
+    y = np.concatenate([np.zeros(n_majority), np.ones(n_minority)])
+
+    shuffle_idx = rng.permutation(len(y))
+    return X[shuffle_idx], y[shuffle_idx]</code></pre><h3 id="step-2-smote-from-scratch">Step 2: SMOTE from scratch</h3><pre class="python"><code>def euclidean_distance(a, b):
+    return np.sqrt(np.sum((a - b) ** 2))
+
+
+def find_k_neighbors(X, idx, k):
+    distances = []
+    for i in range(len(X)):
+        if i == idx:
+            continue
+        d = euclidean_distance(X[idx], X[i])
+        distances.append((i, d))
+    distances.sort(key=lambda x: x[1])
+    return [d[0] for d in distances[:k]]
+
+
+def smote(X_minority, k=5, n_synthetic=100, seed=42):
+    rng = np.random.RandomState(seed)
+    n_samples = len(X_minority)
+    k = min(k, n_samples - 1)
+    synthetic = []
+
+    for _ in range(n_synthetic):
+        idx = rng.randint(0, n_samples)
+        neighbors = find_k_neighbors(X_minority, idx, k)
+        neighbor_idx = neighbors[rng.randint(0, len(neighbors))]
+        t = rng.random()
+        new_point = X_minority[idx] + t * (X_minority[neighbor_idx] - X_minority[idx])
+        synthetic.append(new_point)
+
+    return np.array(synthetic)</code></pre><h3 id="step-3-random-oversampling-and-undersampling">Step 3: Random oversampling and undersampling</h3><pre class="python"><code>def random_oversample(X, y, seed=42):
+    rng = np.random.RandomState(seed)
+    classes, counts = np.unique(y, return_counts=True)
+    max_count = counts.max()
+
+    X_resampled = list(X)
+    y_resampled = list(y)
+
+    for cls, count in zip(classes, counts):
+        if count &lt; max_count:
+            cls_indices = np.where(y == cls)[0]
+            n_needed = max_count - count
+            chosen = rng.choice(cls_indices, size=n_needed, replace=True)
+            X_resampled.extend(X[chosen])
+            y_resampled.extend(y[chosen])
+
+    X_out = np.array(X_resampled)
+    y_out = np.array(y_resampled)
+    shuffle = rng.permutation(len(y_out))
+    return X_out[shuffle], y_out[shuffle]
+
+
+def random_undersample(X, y, seed=42):
+    rng = np.random.RandomState(seed)
+    classes, counts = np.unique(y, return_counts=True)
+    min_count = counts.min()
+
+    X_resampled = []
+    y_resampled = []
+
+    for cls in classes:
+        cls_indices = np.where(y == cls)[0]
+        chosen = rng.choice(cls_indices, size=min_count, replace=False)
+        X_resampled.extend(X[chosen])
+        y_resampled.extend(y[chosen])
+
+    X_out = np.array(X_resampled)
+    y_out = np.array(y_resampled)
+    shuffle = rng.permutation(len(y_out))
+    return X_out[shuffle], y_out[shuffle]</code></pre><h3 id="step-4-logistic-regression-with-class-weights">Step 4: Logistic regression with class weights</h3><pre class="python"><code>def sigmoid(z):
+    return 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
+
+
+def logistic_regression_weighted(X, y, weights, lr=0.01, epochs=200):
+    n_samples, n_features = X.shape
+    w = np.zeros(n_features)
+    b = 0.0
+
+    for _ in range(epochs):
+        z = X @ w + b
+        pred = sigmoid(z)
+        error = pred - y
+        weighted_error = error * weights
+
+        gradient_w = (X.T @ weighted_error) / n_samples
+        gradient_b = np.mean(weighted_error)
+
+        w -= lr * gradient_w
+        b -= lr * gradient_b
+
+    return w, b
+
+
+def compute_class_weights(y):
+    classes, counts = np.unique(y, return_counts=True)
+    n_samples = len(y)
+    n_classes = len(classes)
+    weight_map = {}
+    for cls, count in zip(classes, counts):
+        weight_map[cls] = n_samples / (n_classes * count)
+    return np.array([weight_map[yi] for yi in y])</code></pre><h3 id="step-5-threshold-tuning">Step 5: Threshold tuning</h3><pre class="python"><code>def find_optimal_threshold(y_true, y_probs, metric=&quot;f1&quot;):
+    best_threshold = 0.5
+    best_score = -1.0
+
+    for threshold in np.arange(0.05, 0.96, 0.01):
+        y_pred = (y_probs &gt;= threshold).astype(int)
+        tp = np.sum((y_pred == 1) &amp; (y_true == 1))
+        fp = np.sum((y_pred == 1) &amp; (y_true == 0))
+        fn = np.sum((y_pred == 0) &amp; (y_true == 1))
+
+        if metric == &quot;f1&quot;:
+            precision = tp / (tp + fp) if (tp + fp) &gt; 0 else 0.0
+            recall = tp / (tp + fn) if (tp + fn) &gt; 0 else 0.0
+            score = 2 * precision * recall / (precision + recall) if (precision + recall) &gt; 0 else 0.0
+        elif metric == &quot;recall&quot;:
+            score = tp / (tp + fn) if (tp + fn) &gt; 0 else 0.0
+        elif metric == &quot;precision&quot;:
+            score = tp / (tp + fp) if (tp + fp) &gt; 0 else 0.0
+
+        if score &gt; best_score:
+            best_score = score
+            best_threshold = threshold
+
+    return best_threshold, best_score</code></pre><h3 id="step-6-evaluation-functions">Step 6: Evaluation functions</h3><pre class="python"><code>def confusion_matrix_values(y_true, y_pred):
+    tp = np.sum((y_pred == 1) &amp; (y_true == 1))
+    tn = np.sum((y_pred == 0) &amp; (y_true == 0))
+    fp = np.sum((y_pred == 1) &amp; (y_true == 0))
+    fn = np.sum((y_pred == 0) &amp; (y_true == 1))
+    return tp, tn, fp, fn
+
+
+def compute_metrics(y_true, y_pred):
+    tp, tn, fp, fn = confusion_matrix_values(y_true, y_pred)
+    accuracy = (tp + tn) / (tp + tn + fp + fn)
+    precision = tp / (tp + fp) if (tp + fp) &gt; 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) &gt; 0 else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) &gt; 0 else 0.0
+
+    denom = np.sqrt(float((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn)))
+    mcc = (tp * tn - fp * fn) / denom if denom &gt; 0 else 0.0
+
+    return {
+        &quot;accuracy&quot;: accuracy,
+        &quot;precision&quot;: precision,
+        &quot;recall&quot;: recall,
+        &quot;f1&quot;: f1,
+        &quot;mcc&quot;: mcc,
+    }</code></pre><h3 id="step-7-compare-all-approaches">Step 7: Compare all approaches</h3><pre class="python"><code>X, y = make_imbalanced_data(950, 50, seed=42)
+split = int(0.8 * len(y))
+X_train, X_test = X[:split], X[split:]
+y_train, y_test = y[:split], y[split:]
+
+# Baseline: no treatment
+w_base, b_base = logistic_regression_weighted(
+    X_train, y_train, np.ones(len(y_train)), lr=0.1, epochs=300
+)
+probs_base = sigmoid(X_test @ w_base + b_base)
+preds_base = (probs_base &gt;= 0.5).astype(int)
+
+# Oversampled
+X_over, y_over = random_oversample(X_train, y_train)
+w_over, b_over = logistic_regression_weighted(
+    X_over, y_over, np.ones(len(y_over)), lr=0.1, epochs=300
+)
+preds_over = (sigmoid(X_test @ w_over + b_over) &gt;= 0.5).astype(int)
+
+# SMOTE
+minority_mask = y_train == 1
+X_minority = X_train[minority_mask]
+synthetic = smote(X_minority, k=5, n_synthetic=len(y_train) - 2 * int(minority_mask.sum()))
+X_smote = np.vstack([X_train, synthetic])
+y_smote = np.concatenate([y_train, np.ones(len(synthetic))])
+w_sm, b_sm = logistic_regression_weighted(
+    X_smote, y_smote, np.ones(len(y_smote)), lr=0.1, epochs=300
+)
+preds_smote = (sigmoid(X_test @ w_sm + b_sm) &gt;= 0.5).astype(int)
+
+# Class weights
+sample_weights = compute_class_weights(y_train)
+w_cw, b_cw = logistic_regression_weighted(
+    X_train, y_train, sample_weights, lr=0.1, epochs=300
+)
+probs_cw = sigmoid(X_test @ w_cw + b_cw)
+preds_cw = (probs_cw &gt;= 0.5).astype(int)
+
+# Threshold tuning (tune on a validation slice of the training set, not the test set)
+val_split = int(0.75 * len(y_train))
+X_tr, X_val = X_train[:val_split], X_train[val_split:]
+y_tr, y_val = y_train[:val_split], y_train[val_split:]
+w_val, b_val = logistic_regression_weighted(
+    X_tr, y_tr, compute_class_weights(y_tr), lr=0.1, epochs=300
+)
+probs_val = sigmoid(X_val @ w_val + b_val)
+best_thresh, best_f1 = find_optimal_threshold(y_val, probs_val, metric=&quot;f1&quot;)
+preds_thresh = (probs_cw &gt;= best_thresh).astype(int)</code></pre><p>The code file runs all of this in a single script and prints results.</p><h2 id="use-it">Use It</h2><p>With scikit-learn and imbalanced-learn, these techniques are one-liners:</p><pre class="python"><code>from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import classification_report, f1_score
+from sklearn.model_selection import train_test_split
+from imblearn.over_sampling import SMOTE
+from imblearn.under_sampling import RandomUnderSampler
+from imblearn.pipeline import Pipeline
+
+X_train, X_test, y_train, y_test = train_test_split(X, y, stratify=y)
+
+model_weighted = LogisticRegression(class_weight=&quot;balanced&quot;)
+model_weighted.fit(X_train, y_train)
+print(classification_report(y_test, model_weighted.predict(X_test)))
+
+smote = SMOTE(random_state=42)
+X_resampled, y_resampled = smote.fit_resample(X_train, y_train)
+model_smote = LogisticRegression()
+model_smote.fit(X_resampled, y_resampled)
+print(classification_report(y_test, model_smote.predict(X_test)))
+
+pipeline = Pipeline([
+    (&quot;smote&quot;, SMOTE()),
+    (&quot;model&quot;, LogisticRegression(class_weight=&quot;balanced&quot;)),
+])
+pipeline.fit(X_train, y_train)
+print(classification_report(y_test, pipeline.predict(X_test)))</code></pre><p>The from-scratch implementations show exactly what each technique does. SMOTE is just k-NN interpolation on the minority class. Class weights multiply the loss. Threshold tuning is a for-loop over cutoffs. No magic.</p><h2 id="ship-it">Ship It</h2><p>This lesson produces:</p><ul><li><code>outputs/skill-imbalanced-data.md</code> -- a decision checklist for handling imbalanced classification problems</li></ul><h2 id="exercises">Exercises</h2><ol type="1"><li><p><strong>Borderline-SMOTE</strong>: modify the SMOTE implementation to only generate synthetic samples for minority points that are near the decision boundary (those whose k-nearest neighbors include majority class samples). Compare results with standard SMOTE on a dataset where classes overlap.</p></li><li><p><strong>Cost matrix optimization</strong>: implement cost-sensitive learning where the cost matrix is a parameter. Create a function that takes a cost matrix and returns optimal predictions that minimize expected cost. Test with different cost ratios (1:10, 1:100, 1:1000) and plot how the precision-recall tradeoff changes.</p></li><li><p><strong>Threshold calibration</strong>: implement Platt scaling (fit a logistic regression on the model's raw outputs to produce calibrated probabilities). Compare the precision-recall curve before and after calibration. Show that calibration does not change the ranking (AUC stays the same) but makes the probabilities more meaningful.</p></li><li><p><strong>Ensemble with balanced bagging</strong>: train multiple models, each on a balanced bootstrap sample (all minority + random subset of majority). Average their predictions. Compare this approach against a single model with SMOTE. Measure both performance and variance across runs.</p></li><li><p><strong>Imbalance ratio experiment</strong>: take a balanced dataset and progressively increase the imbalance ratio (50/50, 70/30, 90/10, 95/5, 99/1). For each ratio, train with and without SMOTE. Plot F1 vs imbalance ratio for both approaches. At what ratio does SMOTE start making a meaningful difference?</p></li></ol><h2 id="key-terms">Key Terms</h2><table><thead><tr class="header"><th>Term</th><th>What people say</th><th>What it actually means</th></tr></thead><tbody><tr class="odd"><td>Class imbalance</td><td>"One class has way more samples"</td><td>The distribution of classes in the dataset is significantly skewed, causing models to favor the majority class</td></tr><tr class="even"><td>SMOTE</td><td>"Synthetic oversampling"</td><td>Creates new minority samples by interpolating between existing minority samples and their k-nearest minority neighbors</td></tr><tr class="odd"><td>Class weights</td><td>"Making errors on rare classes more expensive"</td><td>Multiplying the loss function by class-specific weights so the model penalizes minority misclassification more heavily</td></tr><tr class="even"><td>Threshold tuning</td><td>"Moving the decision boundary"</td><td>Changing the probability cutoff for classification from the default 0.5 to a value that optimizes the desired metric</td></tr><tr class="odd"><td>Precision-recall tradeoff</td><td>"You cannot have both"</td><td>Lowering the threshold catches more positives (higher recall) but also flags more false positives (lower precision), and vice versa</td></tr><tr class="even"><td>AUPRC</td><td>"Area under the PR curve"</td><td>Summarizes the precision-recall curve into a single number; more informative than AUC-ROC when classes are heavily imbalanced</td></tr><tr class="odd"><td>Matthews Correlation Coefficient</td><td>"The balanced metric"</td><td>A correlation between predicted and actual labels that produces a high score only when the model performs well on both classes</td></tr><tr class="even"><td>Cost-sensitive learning</td><td>"Different mistakes cost different amounts"</td><td>Incorporating real-world misclassification costs into the training objective so the model optimizes for total cost, not error count</td></tr><tr class="odd"><td>Random oversampling</td><td>"Duplicate the minority"</td><td>Repeating minority class samples to balance class counts; simple but risks overfitting to duplicated points</td></tr></tbody></table><h2 id="further-reading">Further Reading</h2><ul><li><a href="https://arxiv.org/abs/1106.1813">SMOTE: Synthetic Minority Over-sampling Technique (Chawla et al., 2002)</a> -- the original SMOTE paper, still the most cited work on imbalanced learning</li><li><a href="https://ieeexplore.ieee.org/document/5128907">Learning from Imbalanced Data (He &amp; Garcia, 2009)</a> -- comprehensive survey covering sampling, cost-sensitive, and algorithmic approaches</li><li><a href="https://imbalanced-learn.org/stable/">imbalanced-learn documentation</a> -- Python library with SMOTE variants, undersampling strategies, and pipeline integration</li><li><a href="https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0118432">The Precision-Recall Plot Is More Informative than the ROC Plot (Saito &amp; Rehmsmeier, 2015)</a> -- when and why to prefer PR curves over ROC curves for imbalanced problems</li></ul>
+</article><h2>Исходники Python</h2><details><summary>imbalanced.py</summary><pre><code>import numpy as np
+
+
+def make_imbalanced_data(n_majority=950, n_minority=50, seed=42):
+    rng = np.random.RandomState(seed)
+    X_maj = rng.randn(n_majority, 2) * 1.0 + np.array([0.0, 0.0])
+    X_min = rng.randn(n_minority, 2) * 0.8 + np.array([2.5, 2.5])
+    X = np.vstack([X_maj, X_min])
+    y = np.concatenate([np.zeros(n_majority), np.ones(n_minority)])
+    shuffle_idx = rng.permutation(len(y))
+    return X[shuffle_idx], y[shuffle_idx]
+
+
+def euclidean_distance(a, b):
+    return np.sqrt(np.sum((a - b) ** 2))
+
+
+def find_k_neighbors(X, idx, k):
+    distances = []
+    for i in range(len(X)):
+        if i == idx:
+            continue
+        d = euclidean_distance(X[idx], X[i])
+        distances.append((i, d))
+    distances.sort(key=lambda x: x[1])
+    return [d[0] for d in distances[:k]]
+
+
+def smote(X_minority, k=5, n_synthetic=100, seed=42):
+    rng = np.random.RandomState(seed)
+    n_samples = len(X_minority)
+    k = min(k, n_samples - 1)
+    if k &lt; 1:
+        raise ValueError(&quot;SMOTE requires at least 2 minority samples&quot;)
+    synthetic = []
+
+    for _ in range(n_synthetic):
+        idx = rng.randint(0, n_samples)
+        neighbors = find_k_neighbors(X_minority, idx, k)
+        neighbor_idx = neighbors[rng.randint(0, len(neighbors))]
+        t = rng.random()
+        new_point = X_minority[idx] + t * (X_minority[neighbor_idx] - X_minority[idx])
+        synthetic.append(new_point)
+
+    return np.array(synthetic)
+
+
+def random_oversample(X, y, seed=42):
+    rng = np.random.RandomState(seed)
+    classes, counts = np.unique(y, return_counts=True)
+    max_count = counts.max()
+
+    X_resampled = list(X)
+    y_resampled = list(y)
+
+    for cls, count in zip(classes, counts):
+        if count &lt; max_count:
+            cls_indices = np.where(y == cls)[0]
+            n_needed = max_count - count
+            chosen = rng.choice(cls_indices, size=n_needed, replace=True)
+            X_resampled.extend(X[chosen])
+            y_resampled.extend(y[chosen])
+
+    X_out = np.array(X_resampled)
+    y_out = np.array(y_resampled)
+    shuffle = rng.permutation(len(y_out))
+    return X_out[shuffle], y_out[shuffle]
+
+
+def random_undersample(X, y, seed=42):
+    rng = np.random.RandomState(seed)
+    classes, counts = np.unique(y, return_counts=True)
+    min_count = counts.min()
+
+    X_resampled = []
+    y_resampled = []
+
+    for cls in classes:
+        cls_indices = np.where(y == cls)[0]
+        chosen = rng.choice(cls_indices, size=min_count, replace=False)
+        X_resampled.extend(X[chosen])
+        y_resampled.extend(y[chosen])
+
+    X_out = np.array(X_resampled)
+    y_out = np.array(y_resampled)
+    shuffle = rng.permutation(len(y_out))
+    return X_out[shuffle], y_out[shuffle]
+
+
+def sigmoid(z):
+    return 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
+
+
+def logistic_regression_weighted(X, y, weights, lr=0.01, epochs=200):
+    n_samples, n_features = X.shape
+    w = np.zeros(n_features)
+    b = 0.0
+
+    for _ in range(epochs):
+        z = X @ w + b
+        pred = sigmoid(z)
+        error = pred - y
+        weighted_error = error * weights
+
+        gradient_w = (X.T @ weighted_error) / n_samples
+        gradient_b = np.mean(weighted_error)
+
+        w -= lr * gradient_w
+        b -= lr * gradient_b
+
+    return w, b
+
+
+def compute_class_weights(y):
+    classes, counts = np.unique(y, return_counts=True)
+    n_samples = len(y)
+    n_classes = len(classes)
+    weight_map = {}
+    for cls, count in zip(classes, counts):
+        weight_map[cls] = n_samples / (n_classes * count)
+    return np.array([weight_map[yi] for yi in y])
+
+
+def class_weighted_loss(y_true, y_pred_probs, weights):
+    eps = 1e-15
+    y_pred_probs = np.clip(y_pred_probs, eps, 1 - eps)
+    loss = -(y_true * np.log(y_pred_probs) + (1 - y_true) * np.log(1 - y_pred_probs))
+    return np.mean(loss * weights)
+
+
+def confusion_matrix_values(y_true, y_pred):
+    tp = int(np.sum((y_pred == 1) &amp; (y_true == 1)))
+    tn = int(np.sum((y_pred == 0) &amp; (y_true == 0)))
+    fp = int(np.sum((y_pred == 1) &amp; (y_true == 0)))
+    fn = int(np.sum((y_pred == 0) &amp; (y_true == 1)))
+    return tp, tn, fp, fn
+
+
+def compute_metrics(y_true, y_pred):
+    tp, tn, fp, fn = confusion_matrix_values(y_true, y_pred)
+    accuracy = (tp + tn) / (tp + tn + fp + fn)
+    precision = tp / (tp + fp) if (tp + fp) &gt; 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) &gt; 0 else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) &gt; 0 else 0.0
+
+    denom = np.sqrt(float((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn)))
+    mcc = (tp * tn - fp * fn) / denom if denom &gt; 0 else 0.0
+
+    return {
+        &quot;accuracy&quot;: accuracy,
+        &quot;precision&quot;: precision,
+        &quot;recall&quot;: recall,
+        &quot;f1&quot;: f1,
+        &quot;mcc&quot;: mcc,
+    }
+
+
+def find_optimal_threshold(y_true, y_probs, metric=&quot;f1&quot;):
+    best_threshold = 0.5
+    best_score = -1.0
+
+    for threshold in np.arange(0.05, 0.96, 0.01):
+        y_pred = (y_probs &gt;= threshold).astype(int)
+        tp = np.sum((y_pred == 1) &amp; (y_true == 1))
+        fp = np.sum((y_pred == 1) &amp; (y_true == 0))
+        fn = np.sum((y_pred == 0) &amp; (y_true == 1))
+
+        if metric == &quot;f1&quot;:
+            prec = tp / (tp + fp) if (tp + fp) &gt; 0 else 0.0
+            rec = tp / (tp + fn) if (tp + fn) &gt; 0 else 0.0
+            score = 2 * prec * rec / (prec + rec) if (prec + rec) &gt; 0 else 0.0
+        elif metric == &quot;recall&quot;:
+            score = tp / (tp + fn) if (tp + fn) &gt; 0 else 0.0
+        elif metric == &quot;precision&quot;:
+            score = tp / (tp + fp) if (tp + fp) &gt; 0 else 0.0
+        else:
+            score = 0.0
+
+        if score &gt; best_score:
+            best_score = score
+            best_threshold = threshold
+
+    return best_threshold, best_score
+
+
+def print_confusion_matrix(y_true, y_pred, label=&quot;&quot;):
+    tp, tn, fp, fn = confusion_matrix_values(y_true, y_pred)
+    print(f&quot;  {label}&quot;)
+    print(f&quot;                  Predicted +  Predicted -&quot;)
+    print(f&quot;    Actual +       {tp:&gt;5}        {fn:&gt;5}&quot;)
+    print(f&quot;    Actual -       {fp:&gt;5}        {tn:&gt;5}&quot;)
+
+
+def print_metrics(metrics, label=&quot;&quot;):
+    print(f&quot;  {label}&quot;)
+    print(f&quot;    Accuracy:  {metrics[&#x27;accuracy&#x27;]:.4f}&quot;)
+    print(f&quot;    Precision: {metrics[&#x27;precision&#x27;]:.4f}&quot;)
+    print(f&quot;    Recall:    {metrics[&#x27;recall&#x27;]:.4f}&quot;)
+    print(f&quot;    F1:        {metrics[&#x27;f1&#x27;]:.4f}&quot;)
+    print(f&quot;    MCC:       {metrics[&#x27;mcc&#x27;]:.4f}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    print(&quot;=&quot; * 60)
+    print(&quot;IMBALANCED DATA HANDLING&quot;)
+    print(&quot;=&quot; * 60)
+
+    X, y = make_imbalanced_data(950, 50, seed=42)
+    n_pos = int(np.sum(y == 1))
+    n_neg = int(np.sum(y == 0))
+    print(f&quot;\nDataset: {len(y)} samples, {n_pos} positive ({n_pos/len(y)*100:.1f}%), {n_neg} negative ({n_neg/len(y)*100:.1f}%)&quot;)
+
+    split = int(0.8 * len(y))
+    X_train, X_test = X[:split], X[split:]
+    y_train, y_test = y[:split], y[split:]
+    print(f&quot;Train: {len(y_train)} samples, Test: {len(y_test)} samples&quot;)
+    print(f&quot;Train positives: {int(np.sum(y_train == 1))}, Test positives: {int(np.sum(y_test == 1))}&quot;)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+    print(&quot;1. ALWAYS PREDICT MAJORITY (BASELINE)&quot;)
+    print(&quot;-&quot; * 60)
+    preds_majority = np.zeros_like(y_test)
+    metrics_majority = compute_metrics(y_test, preds_majority)
+    print_confusion_matrix(y_test, preds_majority, &quot;Always predict negative:&quot;)
+    print_metrics(metrics_majority, &quot;Metrics:&quot;)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+    print(&quot;2. NO TREATMENT (PLAIN LOGISTIC REGRESSION)&quot;)
+    print(&quot;-&quot; * 60)
+    w_base, b_base = logistic_regression_weighted(
+        X_train, y_train, np.ones(len(y_train)), lr=0.1, epochs=300
+    )
+    probs_base = sigmoid(X_test @ w_base + b_base)
+    preds_base = (probs_base &gt;= 0.5).astype(int)
+    metrics_base = compute_metrics(y_test, preds_base)
+    print_confusion_matrix(y_test, preds_base, &quot;Default threshold (0.5):&quot;)
+    print_metrics(metrics_base, &quot;Metrics:&quot;)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+    print(&quot;3. RANDOM OVERSAMPLING&quot;)
+    print(&quot;-&quot; * 60)
+    X_over, y_over = random_oversample(X_train, y_train)
+    print(f&quot;  After oversampling: {len(y_over)} samples (was {len(y_train)})&quot;)
+    print(f&quot;  Positive: {int(np.sum(y_over == 1))}, Negative: {int(np.sum(y_over == 0))}&quot;)
+    w_over, b_over = logistic_regression_weighted(
+        X_over, y_over, np.ones(len(y_over)), lr=0.1, epochs=300
+    )
+    preds_over = (sigmoid(X_test @ w_over + b_over) &gt;= 0.5).astype(int)
+    metrics_over = compute_metrics(y_test, preds_over)
+    print_confusion_matrix(y_test, preds_over, &quot;Oversampled model:&quot;)
+    print_metrics(metrics_over, &quot;Metrics:&quot;)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+    print(&quot;4. RANDOM UNDERSAMPLING&quot;)
+    print(&quot;-&quot; * 60)
+    X_under, y_under = random_undersample(X_train, y_train)
+    print(f&quot;  After undersampling: {len(y_under)} samples (was {len(y_train)})&quot;)
+    print(f&quot;  Positive: {int(np.sum(y_under == 1))}, Negative: {int(np.sum(y_under == 0))}&quot;)
+    w_under, b_under = logistic_regression_weighted(
+        X_under, y_under, np.ones(len(y_under)), lr=0.1, epochs=300
+    )
+    preds_under = (sigmoid(X_test @ w_under + b_under) &gt;= 0.5).astype(int)
+    metrics_under = compute_metrics(y_test, preds_under)
+    print_confusion_matrix(y_test, preds_under, &quot;Undersampled model:&quot;)
+    print_metrics(metrics_under, &quot;Metrics:&quot;)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+    print(&quot;5. SMOTE&quot;)
+    print(&quot;-&quot; * 60)
+    minority_mask = y_train == 1
+    X_minority = X_train[minority_mask]
+    n_majority_train = int(np.sum(y_train == 0))
+    n_minority_train = int(np.sum(y_train == 1))
+    n_synthetic_needed = n_majority_train - n_minority_train
+    synthetic = smote(X_minority, k=5, n_synthetic=n_synthetic_needed, seed=42)
+    X_smote = np.vstack([X_train, synthetic])
+    y_smote = np.concatenate([y_train, np.ones(len(synthetic))])
+    print(f&quot;  Generated {len(synthetic)} synthetic minority samples&quot;)
+    print(f&quot;  After SMOTE: {len(y_smote)} samples, Positive: {int(np.sum(y_smote == 1))}, Negative: {int(np.sum(y_smote == 0))}&quot;)
+    w_sm, b_sm = logistic_regression_weighted(
+        X_smote, y_smote, np.ones(len(y_smote)), lr=0.1, epochs=300
+    )
+    preds_smote = (sigmoid(X_test @ w_sm + b_sm) &gt;= 0.5).astype(int)
+    metrics_smote = compute_metrics(y_test, preds_smote)
+    print_confusion_matrix(y_test, preds_smote, &quot;SMOTE model:&quot;)
+    print_metrics(metrics_smote, &quot;Metrics:&quot;)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+    print(&quot;6. CLASS WEIGHTS&quot;)
+    print(&quot;-&quot; * 60)
+    sample_weights = compute_class_weights(y_train)
+    unique_weights = np.unique(sample_weights)
+    print(f&quot;  Weight for negative class: {unique_weights[0]:.4f}&quot;)
+    print(f&quot;  Weight for positive class: {unique_weights[-1]:.4f}&quot;)
+    w_cw, b_cw = logistic_regression_weighted(
+        X_train, y_train, sample_weights, lr=0.1, epochs=300
+    )
+    probs_cw = sigmoid(X_test @ w_cw + b_cw)
+    preds_cw = (probs_cw &gt;= 0.5).astype(int)
+    metrics_cw = compute_metrics(y_test, preds_cw)
+    print_confusion_matrix(y_test, preds_cw, &quot;Class-weighted model:&quot;)
+    print_metrics(metrics_cw, &quot;Metrics:&quot;)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+    print(&quot;7. THRESHOLD TUNING (on class-weighted model)&quot;)
+    print(&quot;-&quot; * 60)
+    val_split = int(0.75 * len(y_train))
+    X_tr, X_val = X_train[:val_split], X_train[val_split:]
+    y_tr, y_val = y_train[:val_split], y_train[val_split:]
+    val_weights = compute_class_weights(y_tr)
+    w_val, b_val = logistic_regression_weighted(X_tr, y_tr, val_weights, lr=0.1, epochs=300)
+    probs_val = sigmoid(X_val @ w_val + b_val)
+    best_thresh, best_f1 = find_optimal_threshold(y_val, probs_val, metric=&quot;f1&quot;)
+    print(f&quot;  Optimal threshold: {best_thresh:.2f} (F1 on val: {best_f1:.4f})&quot;)
+    preds_thresh = (probs_cw &gt;= best_thresh).astype(int)
+    metrics_thresh = compute_metrics(y_test, preds_thresh)
+    print_confusion_matrix(y_test, preds_thresh, f&quot;Threshold = {best_thresh:.2f}:&quot;)
+    print_metrics(metrics_thresh, &quot;Metrics:&quot;)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+    print(&quot;8. WEIGHTED CROSS-ENTROPY LOSS COMPARISON&quot;)
+    print(&quot;-&quot; * 60)
+    probs_train_base = sigmoid(X_train @ w_base + b_base)
+    probs_train_cw = sigmoid(X_train @ w_cw + b_cw)
+    uniform_weights = np.ones(len(y_train))
+    loss_base_uniform = class_weighted_loss(y_train, probs_train_base, uniform_weights)
+    loss_base_weighted = class_weighted_loss(y_train, probs_train_base, sample_weights)
+    loss_cw_uniform = class_weighted_loss(y_train, probs_train_cw, uniform_weights)
+    loss_cw_weighted = class_weighted_loss(y_train, probs_train_cw, sample_weights)
+    print(f&quot;  Base model, uniform loss:   {loss_base_uniform:.4f}&quot;)
+    print(f&quot;  Base model, weighted loss:  {loss_base_weighted:.4f}&quot;)
+    print(f&quot;  CW model, uniform loss:     {loss_cw_uniform:.4f}&quot;)
+    print(f&quot;  CW model, weighted loss:    {loss_cw_weighted:.4f}&quot;)
+
+    print(&quot;\n&quot; + &quot;=&quot; * 60)
+    print(&quot;SUMMARY COMPARISON&quot;)
+    print(&quot;=&quot; * 60)
+    approaches = [
+        (&quot;Always majority&quot;, metrics_majority),
+        (&quot;No treatment&quot;, metrics_base),
+        (&quot;Oversampling&quot;, metrics_over),
+        (&quot;Undersampling&quot;, metrics_under),
+        (&quot;SMOTE&quot;, metrics_smote),
+        (&quot;Class weights&quot;, metrics_cw),
+        (&quot;CW + threshold&quot;, metrics_thresh),
+    ]
+    print(f&quot;\n  {&#x27;Approach&#x27;:&lt;18} {&#x27;Acc&#x27;:&gt;6} {&#x27;Prec&#x27;:&gt;6} {&#x27;Rec&#x27;:&gt;6} {&#x27;F1&#x27;:&gt;6} {&#x27;MCC&#x27;:&gt;6}&quot;)
+    print(f&quot;  {&#x27;-&#x27;*18} {&#x27;-&#x27;*6} {&#x27;-&#x27;*6} {&#x27;-&#x27;*6} {&#x27;-&#x27;*6} {&#x27;-&#x27;*6}&quot;)
+    for name, m in approaches:
+        print(f&quot;  {name:&lt;18} {m[&#x27;accuracy&#x27;]:&gt;6.3f} {m[&#x27;precision&#x27;]:&gt;6.3f} {m[&#x27;recall&#x27;]:&gt;6.3f} {m[&#x27;f1&#x27;]:&gt;6.3f} {m[&#x27;mcc&#x27;]:&gt;6.3f}&quot;)
+
+    print(&quot;\nDone.&quot;)
+</code></pre></details><details><summary>Автор и лицензия MIT</summary><pre>MIT License
+
+Copyright (c) 2026 Rohit Ghumare
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details></main></html>
